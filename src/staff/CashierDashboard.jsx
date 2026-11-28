@@ -1,0 +1,1421 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, money, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
+import { QrSvg, SplitEditor, StaffLogin } from './shared';
+import { PosScreen } from './PosScreen';
+import { ShiftPanel } from './ShiftPanel';
+
+const StoreToggle = ({ authFetch }) => {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try { const r = await fetch(`${API_BASE}/api/store-status`, { cache: 'no-store' }); const d = await r.json(); if (alive) setSt(d); } catch (e) {}
+    };
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
+  const setMode = async (mode) => {
+    if (busy || st?.mode === mode) return;
+    const msgs = { open: 'تفتح استقبال الأوردرات دلوقتي؟', closed: 'تقفل استقبال الأوردرات من الموقع دلوقتي؟', auto: 'ترجّعه تلقائي حسب المواعيد؟' };
+    if (!window.confirm(msgs[mode])) return;
+    setBusy(true);
+    try {
+      const r = await authFetch('/api/store-mode', { method: 'PUT', body: JSON.stringify({ mode }) });
+      const d = await r.json();
+      if (r.ok) setSt(d); else alert(d.error || 'حصل خطأ');
+    } catch (e) {}
+    setBusy(false);
+  };
+
+  if (!st) return null;
+  const btn = (mode, label, on) => (
+    <button type="button" disabled={busy} onClick={() => setMode(mode)} className={`px-3 py-1.5 rounded-lg text-xs font-black transition ${st.mode === mode ? on : 'bg-[#050304] text-zinc-400 hover:text-white'}`}>{label}</button>
+  );
+  return (
+    <div className="flex items-center gap-1 bg-[#100609] border border-[#1F0A0E] rounded-xl p-1">
+      <span className={`px-3 py-1.5 rounded-lg text-xs font-black text-white ${st.isOpen ? 'bg-green-600' : 'bg-red-600'}`}>{st.isOpen ? '🟢 الموقع مفتوح' : '🔴 الموقع مقفول'}</span>
+      {btn('open', 'فتح', 'bg-green-700 text-white')}
+      {btn('closed', 'قفل', 'bg-red-700 text-white')}
+      {btn('auto', '⏰ تلقائي', 'bg-[#FF4500] text-white')}
+    </div>
+  );
+};
+
+const OrderEtaControl = ({ ord, zones, activeCount, authFetch, onSaved }) => {
+  const zone = (zones || []).find((z) => z.name === ord.zoneName);
+  const autoEta = zone ? deliveryEtaOf(zone, activeCount).low : null;
+  const initial = Number(ord.etaMinutes) > 0 ? String(Number(ord.etaMinutes)) : (autoEta ? String(autoEta) : '');
+  const [minutes, setMinutes] = useState(initial);
+  const [savedBy, setSavedBy] = useState(ord.etaSetBy || '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const v = Number(minutes);
+    if (!Number.isInteger(v) || v < 5 || v > 180) return alert('وقت التوصيل لازم يكون من 5 لـ 180 دقيقة');
+    setBusy(true);
+    try {
+      const r = await authFetch(`/api/orders/${ord._id || ord.orderId}/eta`, { method: 'PUT', body: JSON.stringify({ etaMinutes: v }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return alert(d.error || 'تعذر حفظ الوقت');
+      setSavedBy(d.etaSetBy || '');
+      setMinutes(String(Number(d.etaMinutes)));
+      if (onSaved) onSaved();
+    } catch { alert('تعذر الاتصال بالسيرفر'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 mb-4">
+      <label className="block text-xs font-bold text-zinc-300 mb-2">🕐 وقت التوصيل (دقيقة)</label>
+      <div className="flex gap-2">
+        <input type="number" min="5" max="180" value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="مثال: 45" className="flex-1 bg-[#100609] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" />
+        <button type="button" onClick={save} disabled={busy} className="bg-[#FFB800] hover:bg-[#e6a800] disabled:opacity-60 text-black font-black px-4 py-2 rounded-xl text-sm">💾 حفظ الوقت</button>
+      </div>
+      {savedBy && <p className="text-[11px] text-zinc-400 mt-2">آخر تعديل: {savedBy}</p>}
+    </div>
+  );
+};
+
+const ItemExtras = ({ it, big = false }) => (
+  <>
+    {(it.modifiers || []).map((m, i) => (
+      <small key={i} style={{ display: 'block', fontSize: big ? '14px' : '10px', fontWeight: 600 }}>- {stripMoney(m)}</small>
+    ))}
+    {it.notes && <small style={{ display: 'block', fontSize: big ? '14px' : '10px', fontWeight: 700 }}>📝 {it.notes}</small>}
+  </>
+);
+
+const ReportBody = ({ order }) => {
+  const r = order.report || {};
+  const m = order.meta || {};
+  const pays = r.payments || {};
+  const num = (v) => Number(v) || 0;
+  const row = (label, value, cls = '') => <div className={`rc-row ${cls}`}><span>{label}</span><span>{value}</span></div>;
+  const section = (t) => (<><div className="rc-line" /><div className="rc-big rc-center">{t}</div></>);
+  const talabatCash = num(r.talabatCash);
+  const talabatVisa = r.talabatVisa !== undefined ? num(r.talabatVisa) : Math.max(0, num(r.talabat) - talabatCash);
+  const hasTalabatSplit = r.talabatCash !== undefined || r.talabatVisa !== undefined;
+  const net = r.grossSales ?? r.total; // التقارير القديمة كان netSales فيها مطروح منه المصروفات، فبنتجاهله
+  const hasDrawer = r.openingCash !== undefined;
+  const expected = m.expectedCash ?? r.expectedCash;
+  const hasCounted = m.countedCash !== undefined && m.countedCash !== null;
+  const diff = hasCounted ? (m.difference ?? (num(m.countedCash) - num(expected))) : null;
+  const diffText = diff === null ? '' : Math.abs(diff) < 0.005 ? 'مظبوط ✓' : diff < 0 ? `عجز ${money(-diff)}` : `زيادة ${money(diff)}`;
+
+  return (
+    <>
+      <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">{order.title}</p></div>
+      <div className="rc-line" />
+      <div>من: {fmtDT(r.from)}</div>
+      <div>إلى: {fmtDT(r.to)}</div>
+      {r.openedBy && <div>الكاشير: {r.openedBy}{m.closedBy && m.closedBy !== r.openedBy ? ` (قفلها ${m.closedBy})` : ''}</div>}
+
+      <div className="rc-line" />
+      <div className="rc-center rc-sub">إجمالي المبيعات بعد الخصم (المصروفات بتتخصم من الدرج)</div>
+      <div className="rc-center rc-kid">{money(net)}</div>
+      {row('عدد الأوردرات', r.count || 0, 'rc-big')}
+      {row('رسوم توصيل للسواق', money(r.delivery))}
+      {num(r.discounts) > 0 && row('خصومات اتحسبت فعلاً', money(r.discounts))}
+      {num(r.cancelled) > 0 && row(`ملغي (${r.cancelled}) مش محسوب`, money(r.cancelledTotal))}
+
+      {(r.expenses || []).length > 0 && (<>
+        {section('المصروفات')}
+        {r.expenses.map((e, i) => <div key={i} className="rc-row rc-small"><span>- {e.reason} ({e.by})</span><span>{money(e.amount)}</span></div>)}
+        {row('إجمالي المصروفات', money(r.expensesTotal), 'rc-big')}
+      </>)}
+      {section('طرق الدفع')}
+      {pays.cash !== undefined && row('كاش', money(pays.cash))}
+      {pays.cash !== undefined && hasTalabatSplit && talabatCash > 0 && <div className="rc-row rc-small"><span>· منه طلبات كاش</span><span>{money(talabatCash)}</span></div>}
+      {num(pays.visa) > 0 && row('فيزا', money(pays.visa))}
+      {num(pays.instapay) > 0 && row('انستا باي', money(pays.instapay))}
+      {num(pays.wallet) > 0 && row('محفظة', money(pays.wallet))}
+      {(hasTalabatSplit ? talabatVisa > 0 : num(r.talabat) > 0) && row(hasTalabatSplit ? 'طلبات فيزا (مستحق من طلبات)' : 'طلبات', money(hasTalabatSplit ? talabatVisa : r.talabat))}
+
+      {Object.keys(r.byType || {}).length > 0 && (
+        <>
+          {section('حسب نوع الأوردر')}
+          {Object.entries(r.byType).map(([k, v]) => row(`${TYPE_LABELS[k] || k} (${v.count})`, money(v.total)))}
+        </>
+      )}
+
+      {Object.keys(r.byCashier || {}).length > 1 && (
+        <>
+          {section('حسب الكاشير')}
+          {Object.entries(r.byCashier).map(([k, v]) => row(`${k} (${v.count})`, money(v.total)))}
+        </>
+      )}
+
+      {hasDrawer && (
+        <>
+          {section('حساب الدرج (كاش)')}
+          {row('رصيد الافتتاح', money(r.openingCash))}
+          {row('+ كاش المبيعات', money(pays.cash || 0))}
+          {num(r.cashIn) > 0 && row('+ إيداعات', money(r.cashIn))}
+          {num(r.cashOut) > 0 && row('- مصروفات وسحب', money(r.cashOut))}
+          {num(r.driverCash) > 0 && row('- أجرة التوصيل مع السواقين', money(r.driverCash))}
+          <div className="rc-line" />
+          {row('المتوقع في الدرج', money(expected), 'rc-big')}
+          {hasCounted && row('اللي اتعدّ فعلاً', money(m.countedCash), 'rc-big')}
+          {hasCounted && row('الفرق', diffText, 'rc-total')}
+        </>
+      )}
+      {m.notes && <div className="rc-note">ملاحظة: {m.notes}</div>}
+
+      {(r.movements || []).length > 0 && (
+        <>
+          {section('حركات الدرج')}
+          {r.movements.map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{money(mv.amount)}</span></div>)}
+        </>
+      )}
+
+      {m.showItems && (r.categories || []).length > 0 && (
+        <>
+          {section('جرد الأصناف المباعة')}
+          {r.categories.map((c, i) => (
+            <div key={i} style={{ marginTop: 6 }}>
+              <div className="rc-row rc-big"><span>{c.name}</span><span>{c.qty} قطعة</span></div>
+              {(c.items || []).map((it, j) => <div key={j} className="rc-row rc-small"><span>{it.name}</span><span>× {it.qty}</span></div>)}
+            </div>
+          ))}
+        </>
+      )}
+
+      <div className="rc-line" />
+      <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
+    </>
+  );
+};
+
+const DayReportBody = ({ order }) => {
+  const d = order.day || { shifts: [], totals: {} };
+  const row = (label, value, cls = '') => <div className={`rc-row ${cls}`}><span>{label}</span><span>{value}</span></div>;
+  const lines = (v, drawer) => dayLines(v, drawer).map(([a, b], i) => <React.Fragment key={i}>{row(a, b, i === 1 ? 'rc-big' : '')}</React.Fragment>);
+  return (
+    <>
+      <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">تقرير اليوم {d.day}</p></div>
+      {(d.shifts || []).map((s) => (
+        <div key={s.id}>
+          <div className="rc-line" />
+          <div className="rc-big rc-center">{s.label}</div>
+          <div className="rc-center rc-sub">{dayShiftSub(s)}</div>
+          {lines(s, true)}
+        </div>
+      ))}
+      {d.outside && <div className="rc-note">⚠️ {d.outside.count} أوردر ({money(d.outside.total)}) من غير وردية، محسوبين في الإجمالي</div>}
+      <div className="rc-line" />
+      <div className="rc-big rc-center">إجمالي اليوم</div>
+      {dayLines(d.totals || {}, false).map(([a, b], i) => <React.Fragment key={i}>{row(a, b, i === 1 ? 'rc-total' : '')}</React.Fragment>)}
+      <div className="rc-line" />
+      <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
+    </>
+  );
+};
+
+const Receipt80 = ({ order, type, cashierName }) => {
+  if (!order) return null;
+  const items = order.items || [];
+  const fee = Number(order.deliveryFee) || 0;
+  const total = Number(order.grandTotal) || 0;
+  const discount = Number(order.discountAmount) || 0;
+  const subtotal = total - fee + discount;
+  const dt = order.createdAt ? new Date(order.createdAt) : new Date();
+  const dateText = dt.toLocaleDateString('ar-EG');
+  const timeText = dt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  const isDelivery = order.orderType === 'delivery';
+  const mapUrl = orderMapUrl(order);
+
+  return createPortal(
+    <div id="receipt-print" dir="rtl">
+      <style>{`
+        #receipt-print { display: none; }
+        @page { margin: 0; }
+        @media print {
+          body > *:not(#receipt-print) { display: none !important; }
+          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          #receipt-print {
+            display: block; box-sizing: border-box; width: 60mm; margin: 0 auto; padding: 3mm 0 6mm;
+            background: #fff; color: #000; font-family: Tahoma, Arial, sans-serif;
+            font-size: 12px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere;
+          }
+          #receipt-print .rc-center { text-align: center; }
+          #receipt-print .rc-title { font-size: 24px; font-weight: 900; margin: 0; }
+          #receipt-print .rc-sub { font-size: 12px; margin: 2px 0; }
+          #receipt-print .rc-small { font-size: 11px; }
+          #receipt-print .rc-line { border-top: 1px dashed #000; margin: 6px 0; }
+          #receipt-print .rc-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
+          #receipt-print table { width: 100%; border-collapse: collapse; }
+          #receipt-print th { font-size: 12px; text-align: right; border-bottom: 1px solid #000; padding: 2px 0; }
+          #receipt-print td { padding: 3px 0; vertical-align: top; }
+          #receipt-print .rc-num { text-align: left; white-space: nowrap; padding-right: 4px; }
+          #receipt-print .rc-total { font-size: 18px; font-weight: 900; }
+          #receipt-print .rc-big { font-size: 15px; font-weight: 900; }
+          #receipt-print .rc-kid { font-size: 28px; font-weight: 900; text-align: center; margin: 4px 0; }
+          #receipt-print .rc-kitem { display: flex; gap: 8px; font-size: 18px; font-weight: 900; padding: 4px 0; border-bottom: 1px dotted #000; }
+          #receipt-print .rc-kqty { min-width: 30px; }
+          #receipt-print .rc-note { border: 2px solid #000; padding: 4px 6px; margin: 6px 0; font-size: 16px; font-weight: 900; }
+        }
+      `}</style>
+
+      {type === 'day' ? (
+        <DayReportBody order={order} />
+      ) : type === 'report' ? (
+        <ReportBody order={order} />
+      ) : type === 'kitchen-summary' ? (
+        <>
+          <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">تقرير المطبخ - جرد الوردية</p></div>
+          <div className="rc-line" />
+          <div>من: {fmtDT(order.report?.from)}</div>
+          <div>إلى: {fmtDT(order.report?.to)}</div>
+          <div>الكاشير: {order.meta?.closedBy || order.report?.openedBy || '-'}</div>
+          <div className="rc-line" />
+          <div className="rc-row rc-big"><span>عدد الأوردرات</span><span>{order.report?.count || 0}</span></div>
+          <div className="rc-row rc-total"><span>إجمالي المبيعات</span><span>{money(order.report?.grossSales ?? order.report?.total ?? 0)}</span></div>
+          <div className="rc-line" />
+          <div className="rc-center rc-big">الأصناف المباعة والكميات</div>
+          {(order.report?.categories || []).length === 0 ? <div className="rc-center">مفيش أصناف مباعة في الوردية</div> : (order.report.categories || []).map((c, i) => (
+            <div key={i} style={{ marginTop: 7 }}>
+              <div className="rc-row rc-big"><span>{c.name}</span><span>{c.qty} قطعة</span></div>
+              {(c.items || []).map((it, j) => <div key={j} className="rc-row rc-small"><span>{it.name}</span><span style={{fontWeight:900}}>× {it.qty}</span></div>)}
+            </div>
+          ))}
+          {(order.report?.burgerLevels || []).length > 0 && (
+            <>
+              <div className="rc-line" />
+              <div className="rc-center rc-big">البرجر حسب الحجم</div>
+              {order.report.burgerLevels.map((l, i) => <div key={i} className="rc-row rc-big"><span>{l.name}</span><span>× {l.qty}</span></div>)}
+            </>
+          )}
+          <div className="rc-line" />
+          <div className="rc-center rc-sub">الكميات تخص الوردية دي فقط</div>
+        </>
+      ) : type === 'kitchen' ? (
+        <>
+          <div className="rc-center rc-big">🍳 أوردر المطبخ{order.editedAt ? ' — ✏️ معدّل' : ''}</div>
+          <div className="rc-kid" dir="ltr">#{order.source === 'pos' && order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
+          {order.source === 'pos' && order.shiftReceiptNo && <div className="rc-center rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          <div className="rc-row rc-big"><span>{typeLabel(order)}</span><span>{timeText}</span></div>
+          <div className="rc-line" />
+          {items.map((it, i) => (
+            <div key={i} className="rc-kitem">
+              <span className="rc-kqty">{it.quantity}×</span>
+              <span>{it.name}<ItemExtras it={it} big /></span>
+            </div>
+          ))}
+          {order.orderNote && <div className="rc-note">💬 {order.orderNote}</div>}
+          <div className="rc-line" />
+          <div className="rc-center rc-sub">{dateText}</div>
+        </>
+      ) : (
+        <>
+          <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-sub">📞 {RESTAURANT_PHONE}</p></div>
+          <div className="rc-line" />
+          <div className="rc-row rc-big"><span>رقم الإيصال</span><span dir="ltr">#{order.source === 'pos' && order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</span></div>
+          {order.source === 'pos' && order.shiftReceiptNo && <div className="rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          <div className="rc-row"><span>التاريخ: {dateText}</span><span>الوقت: {timeText}</span></div>
+          {cashierName && <div className="rc-row"><span>الكاشير: {cashierName}</span></div>}
+          <div className="rc-line" />
+          <div className="rc-big">{typeLabel(order)}</div>
+          {order.orderType !== 'talabat' && order.customerName && order.customerName !== '-' && <div>الاسم: {order.customerName}</div>}
+          {order.orderType !== 'talabat' && order.customerPhone && order.customerPhone !== '-' && <div>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
+          {isDelivery && order.zoneName && <div>المنطقة: {order.zoneName}</div>}
+          {isDelivery && order.customerAddress && <div>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
+          {isDelivery && order.driverName && <div>السواق: {order.driverName}</div>}
+          {isDelivery && mapUrl && (
+            <div className="rc-center" style={{ margin: '6px 0' }}>
+              <QrSvg value={mapUrl} mm={38} />
+              <div className="rc-small">📍 امسح الكود لفتح موقع العميل</div>
+            </div>
+          )}
+          <div className="rc-line" />
+          <table>
+            <thead><tr><th>الصنف</th><th style={{ textAlign: 'center' }}>كمية</th><th className="rc-num">السعر</th></tr></thead>
+            <tbody>
+              {items.map((it, i) => (
+                <tr key={i}>
+                  <td>{it.name}<ItemExtras it={it} /></td>
+                  <td style={{ textAlign: 'center' }}>{it.quantity}</td>
+                  <td className="rc-num">{(Number(it.price) || 0) * (Number(it.quantity) || 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {order.orderNote && <div className="rc-note">💬 {order.orderNote}</div>}
+          <div className="rc-line" />
+          <div className="rc-row"><span>المجموع</span><span>{subtotal} ج</span></div>
+          {discount > 0 && <div className="rc-row"><span>خصم {discountLabel(order)}</span><span>- {discount} ج</span></div>}
+          {isDelivery && <div className="rc-row"><span>التوصيل</span><span>{fee} ج</span></div>}
+          <div className="rc-row rc-total"><span>الإجمالي</span><span>{total} ج</span></div>
+          {order.paymentMethod && <div className="rc-row"><span>الدفع</span><span>{payText(order)}</span></div>}
+          <div className="rc-line" />
+          <div className="rc-center rc-sub">شكراً لاختياركم {RESTAURANT_NAME} ❤️</div>
+          <div className="rc-center rc-sub">بالهنا والشفا</div>
+        </>
+      )}
+    </div>,
+    document.body
+  );
+};
+
+const ChatStaffPanel = ({ authFetch, conversations, refreshConversations }) => {
+  const [selectedPhone, setSelectedPhone] = useState(null);
+  const [thread, setThread] = useState([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState('');
+  const scrollRef = useRef(null);
+
+  const fetchThread = async (phone) => {
+    try {
+      const res = await authFetch(`/api/chat/conversations/${encodeURIComponent(phone)}/messages`);
+      const data = await res.json();
+      if (Array.isArray(data.messages)) setThread(data.messages);
+    } catch (err) {}
+  };
+
+  const selectConv = (phone) => {
+    setSelectedPhone(phone);
+    setReplyText('');
+    setReplyError('');
+    setThreadLoading(true);
+    fetchThread(phone).finally(() => { setThreadLoading(false); refreshConversations(); });
+  };
+
+  // تحديث المحادثة المفتوحة كل 5 ثواني عشان الكاشير تشوف الرسايل الجديدة وهي بترد
+  useEffect(() => {
+    if (!selectedPhone) return;
+    const iv = setInterval(() => fetchThread(selectedPhone), 5000);
+    return () => clearInterval(iv);
+  }, [selectedPhone]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [thread, selectedPhone]);
+
+  const sendReply = async () => {
+    const text = replyText.trim();
+    if (!text || !selectedPhone || replyBusy) return;
+    setReplyBusy(true);
+    setReplyError('');
+    try {
+      const res = await authFetch(`/api/chat/conversations/${encodeURIComponent(selectedPhone)}/reply`, { method: 'POST', body: JSON.stringify({ text: text.slice(0, 500) }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setReplyError(data.error || 'تعذر إرسال الرد، حاول تاني.'); setReplyBusy(false); return; }
+      setReplyText('');
+      await fetchThread(selectedPhone);
+      refreshConversations();
+    } catch (err) { setReplyError('تعذر الاتصال بالسيرفر، حاول تاني.'); }
+    setReplyBusy(false);
+  };
+
+  const selected = conversations.find((c) => c.phone === selectedPhone);
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* قايمة المحادثات */}
+      <div className={`bg-[#100609] border border-[#1F0A0E] rounded-2xl overflow-hidden ${selectedPhone ? 'hidden md:block' : ''}`}>
+        <h3 className="px-4 py-3 font-black text-[#FFB800] border-b border-[#1F0A0E]">💬 محادثات العملاء</h3>
+        {conversations.length === 0 && <p className="text-zinc-500 text-sm text-center py-10">لسه مفيش رسايل من عملاء ✨</p>}
+        <div className="max-h-[60vh] overflow-y-auto">
+          {conversations.map((c) => (
+            <button key={c.phone} type="button" onClick={() => selectConv(c.phone)} className={`w-full text-right px-4 py-3 border-b border-[#1F0A0E] hover:bg-[#1F0A0E] transition ${selectedPhone === c.phone ? 'bg-[#1F0A0E]' : ''}`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-white text-sm">{c.name || 'عميل'} <span className="text-zinc-400 font-normal" dir="ltr">{c.phone}</span></span>
+                {c.unread > 0 && <span className="bg-red-600 text-white text-[11px] font-black px-2 py-0.5 rounded-full shrink-0">{c.unread} جديد</span>}
+              </div>
+              <p className="text-zinc-400 text-xs truncate mt-1">{c.lastFrom === 'staff' ? 'أنت: ' : ''}{c.lastText}</p>
+              <p className="text-zinc-500 text-[11px] mt-0.5">{fmtDT(c.lastAt)}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* المحادثة المفتوحة */}
+      <div className={`md:col-span-2 bg-[#100609] border border-[#1F0A0E] rounded-2xl overflow-hidden flex flex-col ${!selectedPhone ? 'hidden md:flex' : ''}`}>
+        {!selectedPhone ? (
+          <p className="text-zinc-500 text-center py-20">اختار محادثة من القايمة عشان تشوف الرسايل وترد 👈</p>
+        ) : (
+          <>
+            <div className="px-4 py-3 border-b border-[#1F0A0E] flex items-center gap-3">
+              <button type="button" onClick={() => setSelectedPhone(null)} className="md:hidden text-zinc-300 bg-zinc-800 px-3 py-1.5 rounded-lg text-xs font-bold">→ رجوع</button>
+              <div>
+                <p className="font-black text-white">{selected?.name || 'عميل'} <span className="text-zinc-400 font-normal text-sm" dir="ltr">{selectedPhone}</span></p>
+                <p className="text-zinc-500 text-xs">ردّك بيوصل للعميل على طول وبيعمل صوت عنده 🔊</p>
+              </div>
+            </div>
+            <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[55vh] min-h-[300px] bg-[#050304]">
+              {threadLoading && thread.length === 0 && <p className="text-zinc-500 text-center text-sm py-8">بيحمّل الرسايل...</p>}
+              {thread.map((m) => (
+                <div key={m.id} className={`flex ${m.from === 'staff' ? 'justify-start' : 'justify-end'}`}>
+                  <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${m.from === 'staff' ? 'bg-[#FF4500] text-white rounded-tr-sm' : 'bg-zinc-800 text-zinc-100 rounded-tl-sm'}`}>
+                    {m.from === 'staff' && m.staffName && <p className="text-[11px] font-bold text-white/70 mb-0.5">{m.staffName}</p>}
+                    <p>{m.text}</p>
+                    <p className={`text-[10px] mt-1 ${m.from === 'staff' ? 'text-white/60' : 'text-zinc-500'}`}>{dayTime(m.createdAt)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {replyError && <p className="text-red-400 text-xs px-4 pt-2">{replyError}</p>}
+            <div className="p-3 border-t border-[#1F0A0E] flex gap-2">
+              <input value={replyText} onChange={(e) => setReplyText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') sendReply(); }} maxLength={500} placeholder="اكتب ردّك للعميل..." className="flex-1 bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#FF4500]" />
+              <button type="button" onClick={sendReply} disabled={replyBusy || !replyText.trim()} className="bg-[#FF4500] hover:bg-[#E03D00] disabled:opacity-50 text-white font-black px-5 rounded-xl text-sm">إرسال 📤</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const CashierDashboard = ({ initialTab = 'active' }) => {
+  const [session, setSession] = useState(readSession);
+  const [orders, setOrders] = useState([]);
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [etaZones, setEtaZones] = useState([]); // مناطق التوصيل (لاقتراح وقت تلقائي في خانة وقت التوصيل)
+  const [cashierTab, setCashierTab] = useState(initialTab === 'archive' ? 'active' : initialTab); // pos | active | shift | archive | stock | staff | chat
+  const [soundReady, setSoundReady] = useState(false);
+
+  // شات دعم العملاء: قايمة المحادثات + صوت عند رسالة عميل جديدة
+  const [chatConvs, setChatConvs] = useState([]);
+  const chatLastSeenRef = useRef({});
+  const chatLoadedRef = useRef(false);
+  const chatUnreadTotal = chatConvs.reduce((s, c) => s + (c.unread || 0), 0);
+
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('bahbahPosTheme') || 'light'; } catch (e) { return 'light'; } });
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    try { localStorage.setItem('bahbahPosTheme', next); } catch (e) {}
+  };
+
+  const [shiftData, setShiftData] = useState(null); // { shift, report } | null (لسه بيتحمل)
+
+  const [stockItems, setStockItems] = useState([]);
+  const [stockCats, setStockCats] = useState([]);
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockLoading, setStockLoading] = useState(false);
+
+  const [driverModal, setDriverModal] = useState(null);
+  const [driverName, setDriverName] = useState('');
+  const [completionPay, setCompletionPay] = useState('cash');
+  const [cancelModal, setCancelModal] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelPin, setCancelPin] = useState('');
+  const [payModal, setPayModal] = useState(null);
+  const [paySplitRows, setPaySplitRows] = useState(null);
+
+  const [staff, setStaff] = useState([]);
+  const [newName, setNewName] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+
+  const audioCtxRef = useRef(null);
+  const token = session?.token;
+  const user = session?.user;
+  const isAdmin = user?.role === 'admin';
+
+  // ===== الطباعة =====
+  const [shiftClosings, setShiftClosings] = useState([]);
+  const [openDay, setOpenDay] = useState(null);
+  const [printJob, setPrintJob] = useState(null);
+  const [printTick, setPrintTick] = useState(0);
+  const [autoPrint, setAutoPrint] = useState(() => {
+    try { return localStorage.getItem('bahbahAutoPrint') !== 'off'; } catch (e) { return true; }
+  });
+  const autoPrintRef = useRef(autoPrint);
+  const printQueueRef = useRef([]);
+  const printedRef = useRef(null);
+  const seededRef = useRef(false);
+
+  const loadPrinted = () => {
+    if (printedRef.current) return printedRef.current;
+    let arr = null;
+    try { arr = JSON.parse(localStorage.getItem('bahbahPrintedOrderIds')); } catch (e) {}
+    printedRef.current = new Set(Array.isArray(arr) ? arr : []);
+    printedRef.current.hadStorage = Array.isArray(arr);
+    return printedRef.current;
+  };
+
+  const savePrinted = () => {
+    try { localStorage.setItem('bahbahPrintedOrderIds', JSON.stringify(Array.from(printedRef.current).slice(-500))); } catch (e) {}
+  };
+
+  const requestPrint = (ord, type = 'customer') => {
+    printQueueRef.current.push({ order: ord, type });
+    setPrintTick(t => t + 1);
+  };
+
+  const toggleAutoPrint = () => {
+    const next = !autoPrint;
+    setAutoPrint(next);
+    autoPrintRef.current = next;
+    try { localStorage.setItem('bahbahAutoPrint', next ? 'on' : 'off'); } catch (e) {}
+  };
+
+  const handleAutoPrint = (list) => {
+    const printed = loadPrinted();
+    if (!seededRef.current) {
+      seededRef.current = true;
+      if (!printed.hadStorage) {
+        list.forEach(o => printed.add(o._id || o.orderId));
+        savePrinted();
+        return;
+      }
+    }
+    const fresh = list.filter(o => !printed.has(o._id || o.orderId) && !o.printedAt).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    if (fresh.length === 0) return;
+    fresh.forEach(o => {
+      if (o.status === 'completed' || o.status === 'cancelled') {
+        printed.add(o._id || o.orderId);
+      } else if (autoPrintRef.current) {
+        printed.add(o._id || o.orderId);
+        requestPrint(o, 'kitchen');
+      }
+      // لو الطباعة التلقائية مقفولة: الأوردر بيفضل برّه المجموعة عشان يطبع لما تتفتح
+    });
+    savePrinted();
+  };
+
+  useEffect(() => {
+    if (printJob || printQueueRef.current.length === 0) return;
+    setPrintJob(printQueueRef.current.shift());
+  }, [printTick, printJob]);
+
+  useEffect(() => {
+    if (!printJob) return;
+    const t1 = setTimeout(() => {
+      try { window.print(); } catch (e) {}
+      // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
+      if (printJob.type !== 'report' && token && (printJob.order?._id || printJob.order?.orderId)) {
+        const printId = printJob.order._id || printJob.order.orderId;
+        void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
+      }
+      setTimeout(() => setPrintJob(null), 1200);
+    }, 400);
+    return () => clearTimeout(t1);
+  }, [printJob]);
+
+  useEffect(() => {
+    if (!token) return;
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    unlockAudio();
+    const t = setTimeout(() => {
+      if (audioCtxRef.current && audioCtxRef.current.state === 'running') setSoundReady(true);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [token]);
+
+  const logout = () => {
+    clearSession();
+    setSession(null);
+    setOrders([]);
+    setStaff([]);
+    setShiftData(null);
+    setSoundReady(false);
+    setCashierTab('active');
+  };
+
+  const authFetch = (path, options = {}) => authRequest(token, path, options, logout);
+
+  const unlockAudio = () => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        const c = new AudioCtx();
+        c.onstatechange = () => setSoundReady(c.state === 'running');
+        audioCtxRef.current = c;
+      }
+      audioCtxRef.current.resume();
+      if (audioCtxRef.current.state === 'running') setSoundReady(true);
+    } catch (err) {}
+  };
+
+  const enableSound = async () => {
+    unlockAudio();
+    try {
+      await audioCtxRef.current.resume();
+      setSoundReady(audioCtxRef.current.state === 'running');
+    } catch (err) { setSoundReady(false); }
+  };
+
+  const playBeep = () => {
+    const ctx = audioCtxRef.current;
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume();
+    const beep = (start, freq) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      const t0 = ctx.currentTime + start;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.8, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
+      osc.start(t0);
+      osc.stop(t0 + 0.45);
+    };
+    beep(0, 880); beep(0.5, 1100); beep(1.0, 880);
+  };
+
+  const handleLoggedIn = (data) => {
+    saveSession(data);
+    setSession(data);
+    enableSound();
+  };
+
+  const fetchOrders = async () => {
+    try {
+      const res = await authFetch('/api/orders');
+      const data = await res.json();
+      if (Array.isArray(data)) { setOrders(data); handleAutoPrint(data); }
+    } catch (err) {}
+  };
+
+  // الوردية المفتوحة + تقرير X اللحظي
+  const refreshShift = async () => {
+    try {
+      const res = await authFetch('/api/shifts/current');
+      const d = await res.json();
+      if (res.ok) setShiftData(d);
+    } catch (err) {}
+  };
+
+  // سجل الورديات المقفولة
+  const fetchShifts = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await authFetch('/api/shifts');
+      const data = await res.json();
+      if (Array.isArray(data)) setShiftClosings(data);
+    } catch (err) {}
+  };
+
+  const fetchStock = async () => {
+    setStockLoading(true);
+    try {
+      const [ri, rc] = await Promise.all([fetch(`${API_BASE}/api/items`), fetch(`${API_BASE}/api/categories`)]);
+      const di = await ri.json();
+      const dc = await rc.json();
+      if (Array.isArray(di)) setStockItems(di.map(({ _id, name, category, available, order }) => ({ _id, name, category, available, order })));
+      if (Array.isArray(dc)) setStockCats(dc);
+    } catch (err) {}
+    setStockLoading(false);
+  };
+
+  const toggleStock = async (item) => {
+    const next = item.available === false;
+    setStockItems(prev => prev.map(i => (i._id === item._id ? { ...i, available: next } : i)));
+    try {
+      const res = await authFetch(`/api/items/${item._id}/availability`, { method: 'PUT', body: JSON.stringify({ available: next }) });
+      if (!res.ok) throw new Error('fail');
+    } catch (err) {
+      setStockItems(prev => prev.map(i => (i._id === item._id ? { ...i, available: !next } : i)));
+      alert('تعذر تغيير حالة الصنف، حاول تاني');
+    }
+  };
+
+  const fetchStaff = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await authFetch('/api/staff');
+      const data = await res.json();
+      if (Array.isArray(data)) setStaff(data);
+    } catch (err) {}
+  };
+
+  useEffect(() => {
+    if (!token) return;
+    fetchOrders();
+    if (isAdmin) fetchShifts();
+    fetch(`${API_BASE}/api/zones`).then((r) => r.json()).then((d) => { if (Array.isArray(d)) setEtaZones(d); }).catch(() => {});
+    const interval = setInterval(fetchOrders, 3000);
+    return () => clearInterval(interval);
+  }, [token]);
+
+  const fetchChatConvs = async () => {
+    try {
+      const res = await authFetch('/api/chat/conversations');
+      const data = await res.json();
+      if (!Array.isArray(data.conversations)) return;
+      // صوت عند رسالة عميل جديدة بس (مش عند أول تحميل، ومش عند ردود الكاشير نفسها)
+      const alreadyLoaded = chatLoadedRef.current;
+      let hasNew = false;
+      data.conversations.forEach((c) => {
+        const prev = chatLastSeenRef.current[c.phone];
+        if (alreadyLoaded && c.lastFrom === 'customer' && c.unread > 0 && (!prev || new Date(c.lastAt) > new Date(prev))) hasNew = true;
+        chatLastSeenRef.current[c.phone] = c.lastAt;
+      });
+      if (hasNew) playChatSound();
+      chatLoadedRef.current = true;
+      setChatConvs(data.conversations);
+    } catch (err) {}
+  };
+
+  // تحديث محادثات الشات كل 5 ثواني طول ما شاشة الكاشير مفتوحة (من أي تبويب)
+  useEffect(() => {
+    if (!token) return;
+    fetchChatConvs();
+    const interval = setInterval(fetchChatConvs, 5000);
+    return () => clearInterval(interval);
+  }, [token]);
+
+  // الوردية: كل 20 ثانية، وكل 6 ثواني لو فاتح تبويب الوردية
+  useEffect(() => {
+    if (!token) return;
+    refreshShift();
+    const interval = setInterval(refreshShift, cashierTab === 'shift' ? 6000 : 20000);
+    return () => clearInterval(interval);
+  }, [token, cashierTab]);
+
+  useEffect(() => {
+    if (token && isAdmin && cashierTab === 'shift') fetchShifts();
+    if (token && cashierTab === 'stock') fetchStock();
+  }, [token, cashierTab]);
+
+  useEffect(() => {
+    if (token && isAdmin && cashierTab === 'staff') fetchStaff();
+  }, [token, cashierTab]);
+
+  const statusBusyRef = useRef(new Set());
+  const [actingKey, setActingKey] = useState(null);
+  const updateOrderStatus = async (orderId, newStatus, extra = {}) => {
+    const statusKey = `${orderId}::${newStatus || 'extra'}`;
+    if (statusBusyRef.current.has(statusKey)) return false;
+    statusBusyRef.current.add(statusKey);
+    setActingKey(statusKey);
+    try {
+      try {
+        const res = await authFetch(`/api/orders/${orderId}`, { method: 'PUT', body: JSON.stringify(newStatus ? { status: newStatus, ...extra } : extra) });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          alert(d.error || 'حصل خطأ، حاول تاني');
+          fetchOrders();
+          return false;
+        }
+        fetchOrders();
+        refreshShift();
+        return true;
+      } catch (err) {
+        if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر، حاول تاني');
+        return false;
+      }
+    } finally {
+      statusBusyRef.current.delete(statusKey);
+      setActingKey((cur) => (cur === statusKey ? null : cur));
+    }
+  };
+
+  // إنهاء الأوردر: الدليفيري بيسأل عن اسم السواق الأول
+  const doFinish = async (ord, extra = {}) => {
+    const ok = await updateOrderStatus(ord._id || ord.orderId, 'completed', extra);
+    if (ok && autoPrint) requestPrint({ ...ord, ...extra }, 'customer');
+    return ok;
+  };
+  const finishOrder = (ord) => {
+    if (ord.orderType === 'delivery' || !ord.paymentMethod) {
+      setDriverName('');
+      setCompletionPay(ord.paymentMethod || '');
+      setDriverModal(ord);
+      return;
+    }
+    doFinish(ord);
+  };
+  const readDrivers = () => { try { const a = JSON.parse(localStorage.getItem('bahbahDrivers')); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  const driverBusyRef = useRef(false);
+  const [driverBusy, setDriverBusy] = useState(false);
+  const confirmDriver = async () => {
+    const ord = driverModal;
+    if (!ord || driverBusyRef.current) return;
+    const extra = {};
+    if (ord.orderType === 'delivery') {
+      const name = driverName.trim();
+      if (!name) return alert('اكتب اسم السواق');
+      extra.driverName = name;
+      try { localStorage.setItem('bahbahDrivers', JSON.stringify([name, ...readDrivers().filter(d => d !== name)].slice(0, 12))); } catch (e) {}
+    }
+    if (!ord.paymentMethod) {
+      if (!['cash', 'visa', 'instapay', 'wallet'].includes(completionPay)) return alert('اختار طريقة الدفع قبل تأكيد التسليم');
+      extra.paymentMethod = completionPay;
+    }
+    driverBusyRef.current = true;
+    setDriverBusy(true);
+    try {
+      setDriverModal(null);
+      // دليفيري كاش: الأوردر يفضل مفتوح لحد ما الكاشير يؤكد استلام النقدية من السواق
+      if (ord.orderType === 'delivery' && (ord.paymentMethod ? cashPartOf(ord) > 0 : extra.paymentMethod === 'cash')) {
+        await updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, { driverName: extra.driverName, paymentMethod: extra.paymentMethod });
+        return;
+      }
+      await doFinish(ord, extra);
+    } finally {
+      driverBusyRef.current = false;
+      setDriverBusy(false);
+    }
+  };
+  const receiveDriverCash = async (ord) => {
+    const due = Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0));
+    if (!window.confirm(`تأكيد: استلمت ${due} ج من السواق ${ord.driverName || ''}؟`)) return;
+    await doFinish(ord);
+  };
+  const knownDrivers = Array.from(new Set([...readDrivers(), ...orders.map(o => o.driverName).filter(Boolean)])).slice(0, 8);
+
+  const startCancel = (ord) => {
+    setCancelReason(''); setCancelPin('');
+    setCancelModal({ ...ord, requiresPin: !isAdmin && (ord.source === 'pos' || !!ord.printedAt || !!ord.paymentMethod) });
+  };
+  const cancelBusyRef = useRef(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const submitCancel = async () => {
+    if (cancelBusyRef.current) return;
+    const reason = cancelReason.trim();
+    if (reason.length < 2) return alert('اكتب سبب الإلغاء');
+    if (cancelModal?.requiresPin && !cancelPin.trim()) return alert('اكتب PIN الأدمن لإلغاء الأوردر المدفوع أو المطبوع');
+    const ord = cancelModal;
+    if (!ord) return;
+    cancelBusyRef.current = true;
+    setCancelBusy(true);
+    setCancelModal(null);
+    try {
+      await updateOrderStatus(ord._id || ord.orderId, 'cancelled', { cancelReason: reason, adminPin: ord.requiresPin ? cancelPin.trim() : undefined });
+    } finally {
+      cancelBusyRef.current = false;
+      setCancelBusy(false);
+    }
+    setCancelPin('');
+  };
+
+  const payBusyRef = useRef(false);
+  const [payBusy, setPayBusy] = useState(false);
+  const saveSplitPayment = async (ord) => {
+    if (payBusyRef.current) return;
+    const se = splitError(paySplitRows || [], Number(ord.grandTotal) || 0);
+    if (se) return alert(se);
+    const rows = paySplitRows.map(r => ({ method: r.method, amount: Number(r.amount) }));
+    payBusyRef.current = true;
+    setPayBusy(true);
+    setPayModal(null); setPaySplitRows(null);
+    try {
+      const res = await authFetch(`/api/pos/orders/${ord._id || ord.orderId}`, { method: 'PUT', body: JSON.stringify({ paymentMethod: 'split', paymentSplit: rows }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return alert(d.error || 'تعذر حفظ التقسيم');
+      fetchOrders(); refreshShift();
+    } catch (err) { if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر'); }
+    finally { payBusyRef.current = false; setPayBusy(false); }
+  };
+  const changePayment = async (ord, method) => {
+    setPayModal(null); setPaySplitRows(null);
+    if (!method || method === ord.paymentMethod) return;
+    if (payBusyRef.current) return;
+    payBusyRef.current = true;
+    setPayBusy(true);
+    try {
+      const res = await authFetch(`/api/pos/orders/${ord._id || ord.orderId}`, { method: 'PUT', body: JSON.stringify({ paymentMethod: method }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return alert(d.error || 'تعذر تغيير طريقة الدفع');
+      fetchOrders(); refreshShift();
+    } catch (err) { if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر'); }
+    finally { payBusyRef.current = false; setPayBusy(false); }
+  };
+
+  // أوردر اتعمل من شاشة الـPOS: نطبع المطبخ على طول ونعلّمه متطبوع عشان الاستعلام ما يطبعوش تاني
+  const handlePosCreated = (ord) => {
+    const printed = loadPrinted();
+    printed.add(ord._id || ord.orderId);
+    savePrinted();
+    if (autoPrintRef.current) requestPrint(ord, 'kitchen');
+    fetchOrders();
+  };
+  // أوردر أوفلاين اترفع للسيرفر: حدّث القايمة والوردية، من غير ما نطبع تاني
+  // (الإيصال اتطبع وهو أوفلاين) — وعلّم الرقم الحقيقي إنه اتطبع عشان ميتطبعش مرتين.
+  const handleOfflineUploaded = (ord) => {
+    const printed = loadPrinted();
+    printed.add(ord._id || ord.orderId);
+    savePrinted();
+    fetchOrders(); refreshShift();
+  };
+
+
+  // بعد حفظ تعديل أوردر: نطبع ورقة المطبخ لو الأصناف اتغيّرت، ونسأل عن فاتورة العميل
+  const handleOrderEdited = (ord, info) => {
+    setEditingOrder(null);
+    if (info && info.changed === false) return;
+    if (info && info.itemsChanged && autoPrintRef.current) requestPrint(ord, 'kitchen');
+    if (window.confirm('اطبع فاتورة العميل المعدّلة؟')) requestPrint(ord, 'customer');
+    fetchOrders();
+    refreshShift();
+  };
+
+  const deleteOrder = async (id) => {
+    if (!window.confirm('مسح الأوردر نهائياً؟')) return;
+    try { await authFetch(`/api/orders/${id}`, { method: 'DELETE' }); fetchOrders(); } catch (err) {}
+  };
+
+  // ===== إدارة الموظفين =====
+  const handleAddStaff = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch('/api/staff', { method: 'POST', body: JSON.stringify({ name: newName, username: newUsername, password: newPassword }) });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'حصل خطأ');
+      setNewName(''); setNewUsername(''); setNewPassword('');
+      fetchStaff();
+    } catch (err) {}
+  };
+
+  const handleResetPassword = async (s) => {
+    const pass = window.prompt(`باسورد جديد لـ ${s.name}:`);
+    if (!pass) return;
+    try {
+      const res = await authFetch(`/api/staff/${s._id}`, { method: 'PUT', body: JSON.stringify({ password: pass }) });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'حصل خطأ');
+      alert('تم تغيير الباسورد ✅');
+    } catch (err) {}
+  };
+
+  const handleToggleStaff = async (s) => {
+    try {
+      const res = await authFetch(`/api/staff/${s._id}`, { method: 'PUT', body: JSON.stringify({ active: !s.active }) });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'حصل خطأ');
+      fetchStaff();
+    } catch (err) {}
+  };
+
+  const handleDeleteStaff = async (s) => {
+    if (!window.confirm(`مسح حساب ${s.name}؟`)) return;
+    try {
+      const res = await authFetch(`/api/staff/${s._id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'حصل خطأ');
+      fetchStaff();
+    } catch (err) {}
+  };
+
+  const newCount = orders.filter(o => o.status === 'pending').length;
+  const preparingCount = orders.filter(o => o.status === 'accepted' || o.status === 'preparing').length;
+  const hasNewOrders = newCount > 0;
+
+  useEffect(() => {
+    if (!token || !soundReady || !hasNewOrders) return;
+    playBeep();
+    const ringInterval = setInterval(playBeep, 2500);
+    return () => clearInterval(ringInterval);
+  }, [token, soundReady, hasNewOrders]);
+
+  const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled').sort((x, y) => (y.outForDeliveryAt ? 1 : 0) - (x.outForDeliveryAt ? 1 : 0));
+  const doneOrders = orders.filter(o => o.status === 'completed');
+  const cancelledOrders = orders.filter(o => o.status === 'cancelled');
+
+  const dayGroups = (() => {
+    const m = {};
+    doneOrders.forEach(o => { const k = dayKeyOf(o.completedAt || o.createdAt); (m[k] = m[k] || []).push(o); });
+    return Object.keys(m).sort().reverse().map(k => ({
+      key: k,
+      label: dayLabelOf(`${k}T12:00:00`),
+      orders: [...m[k]].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+      ...sumOrders(m[k])
+    }));
+  })();
+
+  const shiftOpen = shiftData ? !!shiftData.shift : null;
+
+  const renderOrderCard = (ord) => (
+    <div key={ord._id || ord.orderId} className={`bg-[#100609] border rounded-2xl p-5 shadow-xl flex flex-col justify-between ${ord.status === 'cancelled' && ord.cancelledAfterPrint ? 'border-red-500 border-2 bg-red-950/30' : ord.status === 'cancelled' ? 'border-zinc-700 opacity-70' : ord.status === 'completed' ? 'border-[#1F0A0E]' : ['accepted', 'preparing', 'ready'].includes(ord.status) ? 'border-yellow-500/60' : 'border-red-500 animate-pulse'}`}>
+      <div>
+        <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
+          <span className="font-black text-[#FFB800] text-lg">#{ord.orderId}</span>
+          <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${ord.status === 'cancelled' ? 'bg-zinc-700 text-zinc-300' : ord.status === 'completed' ? 'bg-green-500/20 text-green-400' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? 'bg-orange-500/30 text-orange-300' : ord.status === 'preparing' ? 'bg-yellow-500/20 text-yellow-400' : ord.status === 'ready' ? 'bg-green-500/20 text-green-400' : ord.status === 'accepted' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-red-500/20 text-red-400'}`}>
+            {ord.status === 'cancelled' && ord.cancelledAfterPrint ? '⚠️ ملغي بعد الطباعة' : ord.status === 'cancelled' ? 'ملغي ✖' : ord.status === 'completed' ? 'مكتمل ✅' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? '🛵 مع السواق — مستني النقدية' : ord.status === 'preparing' ? 'قيد التحضير 👨‍🍳' : ord.status === 'ready' ? '📦 جاهز للاستلام' : ord.status === 'accepted' ? 'تم القبول ✅' : 'جديد 🔔'}
+          </span>
+        </div>
+
+        <div className="text-sm space-y-1 mb-4 text-zinc-300">
+          {ord.orderType !== 'talabat' && ord.customerName && ord.customerName !== '-' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
+          {ord.orderType !== 'talabat' && ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
+          <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.zoneName})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
+          {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
+          {ord.source !== 'pos' && <p>🔗 <span className="text-zinc-300 text-xs">المصدر: {ord.attribution?.source || '—'}</span></p>}
+          {ord.driverName && <p>🛵 <span className="text-zinc-300 text-xs">السواق: {ord.driverName}</span></p>}
+          {ord.status === 'cancelled' && <p>✖ <span className="text-red-400 text-xs">سبب الإلغاء: {ord.cancelReason} ({ord.cancelledBy})</span></p>}
+          {ord.orderType === 'delivery' && <p>📍 {ord.addressLabel && <span className="text-[#FFB800] text-xs font-bold">{ord.addressLabel === 'بيت' ? '🏠 بيت' : ord.addressLabel === 'شغل' ? '💼 شغل' : ord.addressLabel} — </span>}<span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
+          {ord.orderType === 'delivery' && orderMapUrl(ord) && (
+            <div className="mt-3 mb-3 rounded-xl border border-zinc-700 bg-white p-3 text-center">
+              <p className="text-black font-bold text-xs mb-2">📍 QR موقع العميل — امسحه لفتح Google Maps</p>
+              <div className="flex justify-center"><QrSvg value={orderMapUrl(ord)} mm={42} /></div>
+              <a href={orderMapUrl(ord)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-blue-700 underline text-xs">فتح الموقع على الخريطة</a>
+            </div>
+          )}
+          {ord.orderType === 'delivery' && !orderMapUrl(ord) && <p className="text-amber-400 text-xs">⚠️ العميل لم يرسل موقعًا؛ لن يظهر QR إلا بعد إضافة رابط الموقع.</p>}
+          {ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' && <p className="bg-orange-500/15 border border-orange-500/50 text-orange-300 rounded-lg px-2 py-1 text-xs font-bold">🆕 رقم غير موثّق — اتصل بالعميل، وبعد التأكيد اضغط زر توثيق الرقم</p>}
+          {(ord.phoneStatus === 'verified' || ord.phoneStatus === 'known') && <p className="text-green-400 text-xs font-bold">✅ رقم موثّق ({ord.phoneOrders || 0} أوردر مكتمل)</p>}
+          {ord.promoPendingVerification && <p className="bg-amber-500/15 border border-amber-500/50 text-amber-300 rounded-lg px-2 py-1 text-xs font-bold">🎟️ كود {ord.promoCode || ''} مستني التحقق{ord.promoInvalidReason ? ` — ${ord.promoInvalidReason}` : ' — الأوردر اتسجل من غير خصم'}</p>}
+          {ord.createdAt && <p>🕒 <span className="text-zinc-400 text-xs">{new Date(ord.createdAt).toLocaleString('ar-EG')}</span></p>}
+          {ord.acceptedBy && <p>✅ <span className="text-zinc-400 text-xs">قبله: {ord.acceptedBy}</span></p>}
+          {ord.completedBy && <p>🏁 <span className="text-zinc-400 text-xs">أنهاه: {ord.completedBy}</span></p>}
+        </div>
+
+        <div className="bg-[#050304] p-3 rounded-xl border border-[#1F0A0E] mb-4 space-y-2 max-h-48 overflow-y-auto">
+          {ord.items && ord.items.map((it, idx) => (
+            <div key={idx} className="text-xs">
+              <div className="flex justify-between">
+                <span className="text-white font-medium">{it.quantity}× {it.name}</span>
+                <span className="text-[#FFB800]">{it.price * it.quantity} ج</span>
+              </div>
+              {(it.modifiers || []).map((m, i) => (<p key={i} className="text-zinc-400 pr-3">- {stripMoney(m)}</p>))}
+              {it.notes && <p className="text-[#FFB800] pr-3">📝 {it.notes}</p>}
+            </div>
+          ))}
+        </div>
+        {ord.rating && Number(ord.rating.stars) > 0 && (
+          <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-2 mb-3 text-xs">
+            <span className="text-amber-300 font-bold">⭐ تقييم العميل: {'★'.repeat(Number(ord.rating.stars))}{'☆'.repeat(Math.max(0, 5 - Number(ord.rating.stars)))}</span>
+            {ord.rating.comment && <p className="text-zinc-300 mt-1">💬 {ord.rating.comment}</p>}
+          </div>
+        )}
+        {ord.editedAt && <p className="text-[11px] text-orange-300 mb-2">✏️ معدّل بواسطة {ord.editedBy}</p>}
+        {ord.orderNote && <div className="bg-[#FFB800]/15 border border-[#FFB800]/50 text-[#FFB800] rounded-xl p-2 mb-3 text-xs font-bold">💬 {ord.orderNote}</div>}
+      </div>
+
+      <div>
+        <div className="flex justify-between items-center pt-3 border-t border-[#1F0A0E] mb-4 text-sm font-bold">
+          <span>الإجمالي:</span>
+          <span className="text-[#FFB800] text-lg font-black">{ord.grandTotal} ج</span>
+        </div>
+
+        {ord.orderType === 'delivery' && ord.status !== 'completed' && ord.status !== 'cancelled' && (
+          <OrderEtaControl key={`${ord.orderId}:${ord.etaMinutes || ''}:${ord.etaSetAt || ''}`} ord={ord} zones={etaZones} activeCount={activeOrders.length} authFetch={authFetch} onSaved={fetchOrders} />
+        )}
+
+        <div className="flex gap-2 flex-wrap">
+          {ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' && ord.status !== 'cancelled' && (
+            <button onClick={async () => {
+              const confirmed = window.confirm(`هل اتصلت فعلاً بالعميل ${ord.customerPhone} وتأكدت إن الرقم يخصه؟`);
+              if (!confirmed) return;
+              try {
+                const r = await authFetch('/api/customers/verify-by-call', { method: 'POST', body: JSON.stringify({ phone: ord.customerPhone }) });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) return alert(d.error || 'تعذر توثيق الرقم');
+                alert('تم توثيق الرقم وحفظ بيانات العميل');
+                fetchOrders();
+              } catch { alert('تعذر الاتصال بالسيرفر'); }
+            }} className="w-full bg-emerald-700 hover:bg-emerald-600 text-white py-2 rounded-xl text-xs font-black">📞 اتصلت بالعميل — توثيق الرقم</button>
+          )}
+          {ord.status === 'pending' && (
+            <button disabled={(ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known') || actingKey === `${ord._id || ord.orderId}::accepted`} title={ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' ? 'اتصل بالعميل وأكّد الرقم الأول' : 'قبول الأوردر'} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'accepted')} className="flex-1 disabled:opacity-40 disabled:cursor-not-allowed bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ قبول الأوردر (إيقاف الصوت)</button>
+          )}
+          {ord.status === 'accepted' && (
+            <button disabled={actingKey === `${ord._id || ord.orderId}::preparing`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'preparing')} className="flex-1 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">👨‍🍳 ابدأ التحضير</button>
+          )}
+          {(ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt && (
+            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveDriverCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
+          )}
+          {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType === 'delivery' && (
+            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز للتوصيل</button>
+          )}
+          {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType !== 'delivery' && (
+            <button disabled={actingKey === `${ord._id || ord.orderId}::ready`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'ready')} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز للاستلام</button>
+          )}
+          {ord.status === 'ready' && (
+            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">{ord.orderType === 'delivery' ? '🛵 جاهز للتوصيل' : '🏁 تم التسليم'}</button>
+          )}
+          {ord.status === 'cancelled' && <span className="flex-1 text-center text-zinc-400 text-xs font-bold py-2">الأوردر ملغي</span>}
+          {ord.status === 'completed' && <span className="flex-1 text-center text-green-400 text-xs font-bold py-2">تم تسليم الأوردر</span>}
+          {(ord.status === 'pending' || ord.status === 'accepted' || ord.status === 'preparing' || ord.status === 'ready') && <button onClick={() => startCancel(ord)} title="إلغاء الأوردر" className="text-red-300 bg-red-500/15 hover:bg-red-500/30 px-3 rounded-xl text-xs font-bold">✖ إلغاء</button>}
+          {ord.source === 'pos' && ord.status !== 'cancelled' && shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id) && (
+            <button onClick={() => { setEditingOrder(ord); setCashierTab('pos'); }} title="تعديل الأوردر (أصناف / دفع)" className="text-yellow-300 bg-yellow-500/15 hover:bg-yellow-500/30 px-3 rounded-xl text-xs font-bold">✏️ تعديل</button>
+          )}
+          {ord.source === 'pos' && ord.status !== 'cancelled' && shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id) && (
+            <button onClick={() => setPayModal(ord)} title="تغيير طريقة الدفع" className="text-green-300 bg-green-500/15 hover:bg-green-500/30 px-3 rounded-xl text-xs font-bold">💳 الدفع</button>
+          )}
+          <button onClick={() => requestPrint(ord, 'kitchen')} title="طباعة ورقة المطبخ" className="text-white bg-zinc-700 hover:bg-zinc-600 px-3 rounded-xl text-sm font-bold">🍳</button>
+          <button onClick={() => requestPrint(ord, 'customer')} title="طباعة فاتورة العميل" className="text-white bg-zinc-700 hover:bg-zinc-600 px-3 rounded-xl text-sm font-bold">🧾</button>
+          {isAdmin && <button onClick={() => deleteOrder(ord._id)} className="text-red-400 bg-red-500/10 px-3 rounded-xl text-xs font-bold">🗑️</button>}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (!token) {
+    return <StaffLogin title="🔒 دخول شاشة الكاشير" onBeforeSubmit={unlockAudio} onLogin={handleLoggedIn} />;
+  }
+
+  const tabBtn = (key, label) => (
+    <button type="button" onClick={() => setCashierTab(key)} className={`flex-1 md:flex-none ${cashierTab === 'pos' ? 'px-4 py-2 text-sm' : 'px-6 py-3 text-base'} rounded-xl font-black transition border ${cashierTab === key ? 'bg-[#FF4500] text-white border-[#FFB800] shadow-[0_0_15px_rgba(255,69,0,0.5)]' : 'bg-[#100609] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{label}</button>
+  );
+
+  return (
+    <section className={`${theme === 'light' ? 'pos-light' : ''} ${cashierTab === 'pos' ? 'px-3 py-3 w-full' : 'px-8 py-12 max-w-7xl mx-auto'} min-h-screen bg-[#050304] text-white`}>
+      <style>{LIGHT_THEME_CSS}</style>
+      <div className={`flex flex-wrap gap-3 justify-between items-center border-b border-[#1F0A0E] ${cashierTab === 'pos' ? 'mb-2 pb-2' : 'mb-8 pb-4'}`}>
+        <h2 className={`${cashierTab === 'pos' ? 'text-xl' : 'text-3xl'} font-bold text-[#FFB800]`}>
+          🖥️ شاشة الكاشير
+          {newCount > 0 && <span className="bg-red-600 text-white text-base px-3 py-1 rounded-full mr-3 animate-pulse">🔔 {newCount} جديد</span>}
+          {preparingCount > 0 && <span className="bg-yellow-500/20 text-yellow-400 text-base px-3 py-1 rounded-full mr-2">{preparingCount} قيد التحضير</span>}
+        </h2>
+        <div className="flex flex-wrap gap-2 items-center">
+          {shiftData && (shiftData.shift ? (
+            <button type="button" onClick={() => setCashierTab('shift')} className="bg-green-600 text-white px-3 py-2 rounded-xl text-xs font-black" title="الوردية المفتوحة">🟢 ورديتك: {shiftData.shift.openedBy}{` · درج ${money(shiftData.report?.expectedCash)}`}</button>
+          ) : (
+            <button type="button" onClick={() => setCashierTab('shift')} className="bg-red-600 text-white px-3 py-2 rounded-xl text-xs font-black animate-pulse">🔴 مفيش وردية — افتح</button>
+          ))}
+          {isAdmin && <StoreToggle authFetch={authFetch} />}
+          <button type="button" onClick={toggleTheme} className="bg-[#100609] border border-[#1F0A0E] text-white px-3 py-2 rounded-xl text-xs font-black">{theme === 'light' ? '🌙 داكن' : '☀️ فاتح'}</button>
+          <span className="text-sm text-zinc-300 bg-[#100609] border border-[#1F0A0E] px-3 py-2 rounded-xl">
+            👤 {user.name} {isAdmin && <span className="text-[#FFB800] font-bold">(أدمن)</span>}
+          </span>
+          {soundReady && <button onClick={playBeep} className="bg-zinc-800 px-4 py-2 rounded-xl text-sm font-bold text-white">🔊 تجربة الصوت</button>}
+          <button onClick={toggleAutoPrint} className={`px-4 py-2 rounded-xl text-sm font-bold text-white ${autoPrint ? 'bg-green-700' : 'bg-zinc-700'}`}>🖨️ طباعة تلقائية: {autoPrint ? 'شغالة' : 'مقفولة'}</button>
+          <button onClick={() => { fetchOrders(); refreshShift(); }} className="bg-[#FF4500] px-4 py-2 rounded-xl text-sm font-bold text-white">🔄 تحديث</button>
+          {isAdmin && <Link to="/secret-admin-dashboard" className="bg-zinc-800 px-4 py-2 rounded-xl text-sm font-bold text-white">⚙️ الإدارة</Link>}
+          <button onClick={logout} className="bg-zinc-700 px-4 py-2 rounded-xl text-sm font-bold text-white">🚪 خروج</button>
+        </div>
+      </div>
+
+      {!soundReady && (
+        <button type="button" onClick={enableSound} className="w-full mb-6 bg-red-600 hover:bg-red-700 animate-pulse text-white font-black text-lg py-4 rounded-2xl shadow-lg">
+          🔕 الصوت مقفول — اضغط هنا عشان تسمع تنبيه الأوردرات الجديدة
+        </button>
+      )}
+
+      <div className={`flex flex-wrap gap-3 ${cashierTab === 'pos' ? 'mb-2' : 'mb-8'}`}>
+        {tabBtn('pos', '🧾 كاشير (POS)')}
+        {tabBtn('active', `🔥 الأوردرات النشطة (${activeOrders.length})`)}
+        {tabBtn('shift', '🕒 الوردية والتقفيل')}
+        {tabBtn('archive', `📦 الأرشيف (${doneOrders.length + cancelledOrders.length})`)}
+        {tabBtn('stock', '🍽️ الأصناف المتاحة')}
+        {isAdmin && tabBtn('staff', '👥 إدارة الكاشيرات')}
+        {tabBtn('chat', `💬 رسايل العملاء${chatUnreadTotal > 0 ? ` (${chatUnreadTotal})` : ''}`)}
+      </div>
+
+      {cashierTab === 'pos' && <PosScreen authFetch={authFetch} isAdmin={isAdmin} onCreated={(o) => { handlePosCreated(o); refreshShift(); }} shiftOpen={shiftOpen} onShiftOpened={refreshShift} shift={shiftData?.shift || null} onOfflineUploaded={handleOfflineUploaded} editOrder={editingOrder} onEditFinished={() => setEditingOrder(null)} onEditSaved={handleOrderEdited} />}
+
+      {cashierTab === 'active' && (
+        activeOrders.length === 0 ? (
+          <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد أوردرات نشطة حالياً ✨</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{activeOrders.map(renderOrderCard)}</div>
+        )
+      )}
+
+      {cashierTab === 'shift' && (
+        <ShiftPanel
+          authFetch={authFetch} isAdmin={isAdmin} shiftData={shiftData} refreshShift={refreshShift}
+          closedShifts={shiftClosings} refreshClosed={fetchShifts} requestPrint={requestPrint} activeCount={activeOrders.length}
+        />
+      )}
+
+      {cashierTab === 'archive' && (
+        <div className="space-y-6">
+          <p className="text-zinc-400 text-sm bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4">📌 أرشيف الأوردرات المكتملة حسب اليوم (للعرض والطباعة فقط). حسابات الوردية والدرج والتقفيل في تبويب <strong className="text-white">🕒 الوردية والتقفيل</strong>.</p>
+          {dayGroups.length === 0 ? (
+            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد أوردرات منتهية بعد.</p>
+          ) : (
+            dayGroups.map(g => {
+              const isOpen = (openDay === null ? dayGroups[0].key : openDay) === g.key;
+              return (
+                <div key={g.key} className="bg-[#100609] border border-[#1F0A0E] rounded-2xl overflow-hidden">
+                  <button type="button" onClick={() => setOpenDay(isOpen ? '' : g.key)} className="w-full flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-right hover:bg-[#180A0E] transition">
+                    <span className="font-black text-white text-lg">📅 {g.label}</span>
+                    <span className="flex items-center gap-4 text-sm">
+                      <span className="text-zinc-300">{g.count} أوردر</span>
+                      {isAdmin && <span className="text-zinc-400">توصيل {g.delivery} ج</span>}
+                      {isAdmin && <span className="text-[#FFB800] text-xl font-black">{g.total} ج</span>}
+                      <span className="text-zinc-400">{isOpen ? '▲' : '▼'}</span>
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <div className="p-5 border-t border-[#1F0A0E] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 opacity-95">
+                      {g.orders.map(renderOrderCard)}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+
+          {cancelledOrders.length > 0 && (
+            <details className="bg-[#100609] border border-red-900/50 rounded-2xl p-4">
+              <summary className="cursor-pointer font-bold text-red-300">✖ أوردرات ملغية ({cancelledOrders.length})</summary>
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{cancelledOrders.map(renderOrderCard)}</div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {cashierTab === 'stock' && (
+        <div className="space-y-6">
+          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
+            <div>
+              <p className="font-black text-[#FFB800] text-lg">🍽️ إدارة الأصناف</p>
+              <p className="text-zinc-400 text-sm mt-1">
+                اضغط على الصنف عشان تقفله (خلص) أو تفتحه. الصنف الخالص بيظهر للعميل "غير متاح" ومايقدرش يطلبه.
+                {' '}<span className="text-red-400 font-bold">{stockItems.filter(i => i.available === false).length} صنف خالص حالياً</span>
+              </p>
+            </div>
+            <div className="flex gap-2 items-center">
+              <input value={stockSearch} onChange={(e) => setStockSearch(e.target.value)} placeholder="🔍 دوّر على صنف" className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" />
+              <button onClick={fetchStock} className="bg-[#FF4500] px-4 py-2 rounded-xl text-sm font-bold text-white">{stockLoading ? '...' : '🔄 تحديث'}</button>
+            </div>
+          </div>
+
+          {stockCats.map(cat => {
+            const list = stockItems
+              .filter(i => i.category === cat.name && (!stockSearch.trim() || i.name.toLowerCase().includes(stockSearch.trim().toLowerCase())))
+              .sort((a, b) => (a.order || 0) - (b.order || 0));
+            if (list.length === 0) return null;
+            return (
+              <div key={cat._id} className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-5">
+                <h4 className="text-lg font-black text-[#FFB800] mb-4 border-r-4 border-[#FF4500] pr-3">{cat.name}</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {list.map(it => {
+                    const off = it.available === false;
+                    return (
+                      <button key={it._id} type="button" onClick={() => toggleStock(it)} className={`flex items-center justify-between gap-3 rounded-xl px-4 py-3 border text-right transition ${off ? 'bg-red-950/60 border-red-500/60' : 'bg-[#050304] border-[#1F0A0E] hover:border-green-500/60'}`}>
+                        <span className={`font-bold ${off ? 'text-zinc-400 line-through' : 'text-white'}`}>{it.name}</span>
+                        <span className={`shrink-0 text-xs font-black px-3 py-1.5 rounded-full ${off ? 'bg-red-600 text-white' : 'bg-green-600 text-white'}`}>{off ? '⛔ خلص' : '✅ متاح'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+          {stockItems.length === 0 && !stockLoading && (
+            <p className="text-zinc-500 text-center py-16 bg-[#100609] border border-[#1F0A0E] rounded-2xl">مفيش أصناف متحملة. اضغط تحديث.</p>
+          )}
+        </div>
+      )}
+
+      {cashierTab === 'staff' && isAdmin && (
+        <div className="space-y-8">
+          <form onSubmit={handleAddStaff} className="bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+            <h3 className="md:col-span-4 text-xl font-bold text-[#FFB800]">➕ إضافة كاشير جديد</h3>
+            <input required type="text" placeholder="الاسم (مثلاً: أحمد)" value={newName} onChange={(e) => setNewName(e.target.value)} className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-white text-sm" />
+            <input required type="text" placeholder="اسم المستخدم (إنجليزي)" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} autoCapitalize="none" className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-white text-sm" />
+            <input required type="text" placeholder="الباسورد" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-white text-sm" />
+            <button type="submit" className="bg-[#FF4500] text-white font-bold rounded-xl hover:bg-[#E03D00] transition">إضافة</button>
+          </form>
+
+          <div className="space-y-3">
+            {staff.map((s) => (
+              <div key={s._id} className="bg-[#100609] border border-[#1F0A0E] rounded-xl px-4 py-3 flex flex-wrap gap-3 items-center justify-between">
+                <div>
+                  <span className="font-bold text-white">{s.name}</span>
+                  <span className="text-zinc-400 text-sm mr-3">@{s.username}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-bold mr-2 ${s.role === 'admin' ? 'bg-[#FFB800] text-black' : 'bg-zinc-700 text-zinc-200'}`}>{s.role === 'admin' ? 'أدمن' : 'كاشير'}</span>
+                  {!s.active && <span className="text-xs text-red-400 font-bold mr-2">⛔ موقوف</span>}
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => handleResetPassword(s)} className="text-[#FFB800] bg-[#FF4500]/20 px-3 py-1.5 rounded-lg text-xs font-bold">🔑 تغيير الباسورد</button>
+                  {s._id !== user.id && (
+                    <>
+                      <button onClick={() => handleToggleStaff(s)} className="text-yellow-400 bg-yellow-500/10 px-3 py-1.5 rounded-lg text-xs font-bold">{s.active ? '⏸️ إيقاف' : '▶️ تفعيل'}</button>
+                      <button onClick={() => handleDeleteStaff(s)} className="text-red-400 bg-red-500/10 px-3 py-1.5 rounded-lg text-xs font-bold">✕ مسح</button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {cashierTab === 'chat' && (
+        <ChatStaffPanel authFetch={authFetch} conversations={chatConvs} refreshConversations={fetchChatConvs} />
+      )}
+
+      {driverModal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setDriverModal(null)}>
+          <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج أوردر للتوصيل #${driverModal.orderId}` : `💳 تأكيد الدفع للأوردر #${driverModal.orderId}`}</h3>
+            {!driverModal.paymentMethod && (
+              <div className="space-y-2">
+                <p className="text-sm text-zinc-300 font-bold">اختار طريقة الدفع *</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[['cash', '💵 كاش'], ['visa', '💳 فيزا'], ['instapay', '📱 انستا باي'], ['wallet', '👛 محفظة']].map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
+                </div>
+              </div>
+            )}
+            {driverModal.orderType === 'delivery' && (
+              <div className="space-y-3">
+                <p className="text-sm text-zinc-300 font-bold">اسم السواق *</p>
+                {knownDrivers.length > 0 && <div className="flex flex-wrap gap-2">{knownDrivers.map(d => <button key={d} type="button" onClick={() => setDriverName(d)} className={`px-4 py-2 rounded-xl text-sm font-bold border ${driverName === d ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-200 border-[#1F0A0E]'}`}>{d}</button>)}</div>}
+                <input autoFocus value={driverName} onChange={(e) => setDriverName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') confirmDriver(); }} placeholder="اكتب اسم السواق" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white" />
+              </div>
+            )}
+            <div className="flex gap-3">
+              <button type="button" onClick={confirmDriver} disabled={driverBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{driverModal.orderType === 'delivery' ? '✅ تأكيد خروج الأوردر' : '✅ تأكيد الدفع والتسليم'}</button>
+              <button type="button" onClick={() => setDriverModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cancelModal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setCancelModal(null)}>
+          <div dir="rtl" className="bg-[#100609] border border-red-500/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-black text-red-400">✖ إلغاء أوردر #{cancelModal.orderId}</h3>
+            <p className="text-zinc-400 text-xs">الأوردر مش هيتمسح، هيفضل في الأرشيف بحالة "ملغي" وسببه ومين لغاه، ومش بيتحسب في الإيراد.</p>
+            <div className="flex flex-wrap gap-2">
+              {['العميل لغى', 'غلط في الأوردر', 'الصنف خلص', 'اتأخر', 'تجربة'].map(r => <button key={r} type="button" onClick={() => setCancelReason(r)} className={`px-3 py-2 rounded-xl text-sm font-bold border ${cancelReason === r ? 'bg-red-600 text-white border-red-400' : 'bg-[#050304] text-zinc-200 border-[#1F0A0E]'}`}>{r}</button>)}
+            </div>
+            <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="سبب الإلغاء (إجباري)" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white" />
+            {cancelModal.requiresPin && <input type="password" inputMode="numeric" value={cancelPin} onChange={(e) => setCancelPin(e.target.value)} placeholder="PIN الأدمن لإتمام الإلغاء" className="w-full bg-[#050304] border border-red-500/40 rounded-xl px-4 py-3 text-white" dir="ltr" />}
+            <div className="flex gap-3">
+              <button type="button" onClick={submitCancel} disabled={cancelBusy} className="flex-1 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">تأكيد الإلغاء</button>
+              <button type="button" onClick={() => setCancelModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {payModal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setPayModal(null)}>
+          <div dir="rtl" className="bg-[#100609] border border-green-500/60 rounded-2xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-black text-green-400">💳 تغيير طريقة الدفع — أوردر #{payModal.shiftReceiptNo || payModal.orderId}</h3>
+            <p className="text-xs text-zinc-400">الحالية: {payText(payModal) || '-'} · الإجمالي {payModal.grandTotal} ج</p>
+            <div className="grid grid-cols-2 gap-2">
+              {POS_PAYS.filter(([k]) => payModal.orderType !== 'talabat' || ['cash', 'visa'].includes(k)).map(([k, label]) => (
+                <button key={k} type="button" disabled={payBusy} onClick={() => changePayment(payModal, k)} className={`py-3 rounded-xl text-sm font-black border disabled:opacity-60 ${payModal.paymentMethod === k ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>
+              ))}
+            </div>
+            {payModal.orderType !== 'talabat' && !payModal.outForDeliveryAt && (
+              <div className="space-y-2">
+                <button type="button" onClick={() => setPaySplitRows(payModal.paymentSplit && payModal.paymentSplit.length ? payModal.paymentSplit.map(p => ({ method: p.method, amount: String(p.amount) })) : (paySplitRows || [{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]))} className="w-full py-2.5 rounded-xl text-sm font-black border bg-[#050304] text-green-300 border-green-500/40">✂️ دفع مقسّم</button>
+                {paySplitRows && (
+                  <>
+                    <SplitEditor total={Number(payModal.grandTotal) || 0} rows={paySplitRows} setRows={setPaySplitRows} />
+                    <button type="button" onClick={() => saveSplitPayment(payModal)} disabled={payBusy} className="w-full py-2.5 bg-green-600 disabled:opacity-60 text-white font-black rounded-xl">حفظ التقسيم</button>
+                  </>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={() => { setPayModal(null); setPaySplitRows(null); }} className="w-full py-2.5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+          </div>
+        </div>
+      )}
+
+      <Receipt80 order={printJob?.order} type={printJob?.type} cashierName={user?.name} />
+    </section>
+  );
+};
+
+export default CashierDashboard;
