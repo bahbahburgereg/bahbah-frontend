@@ -1,6 +1,2 @@
 User-agent: *
-Disallow: /pos
-Disallow: /cashier
-Disallow: /reports
-Disallow: /accountant
 Sitemap: https://bahbah-burger.vercel.app/sitemap.xml
