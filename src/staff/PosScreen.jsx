@@ -41,6 +41,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [discount, setDiscount] = useState(0);
   const [discountType, setDiscountType] = useState('percent');
   const [discountReason, setDiscountReason] = useState('');
+  // أسباب خصم جاهزة (زراير) — للسبب بس، القيمة بتتكتب زي ما هي
+  const DISCOUNT_REASON_PRESETS = ['BUE', 'Owner', 'Talabat'];
   const [orderNote, setOrderNote] = useState('');
   const [showNote, setShowNote] = useState(false);
   const [presets, setPresets] = useState(readPosPresets);
@@ -626,6 +628,11 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
             {discount > 0 && (
               <div className="mt-2 space-y-2">
                 <p className="text-[11px] text-zinc-500">ده خصم منفصل عن خصم الموقع، وبيظهر في تقرير تقفيل الوردية.</p>
+                <div className="flex flex-wrap gap-1.5" dir="ltr">
+                  {DISCOUNT_REASON_PRESETS.map(r => (
+                    <button key={r} type="button" onClick={() => setDiscountReason(discountReason === r ? '' : r)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discountReason === r ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-[#FFB800] border-[#1F0A0E] hover:border-[#FF4500]'}`}>{r}</button>
+                  ))}
+                </div>
                 <input value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="سبب الخصم (إجباري)" className={inp} />
               </div>
             )}
