@@ -270,14 +270,22 @@ const useStoreStatus = () => {
   return status;
 };
 
-const StoreClosedBanner = ({ status }) => {
+// شريط «قفلنا دلوقتي»: سطر واحد قصير بس (من غير القمر المكرر — الرسالة نفسها فيها قمر)
+const StoreClosedBanner = ({ status, lang }) => {
   if (!status || status.isOpen) return null;
   return (
-    <div className="bg-gradient-to-l from-[#8d1710] via-[#ef321b] to-[#8d1710] text-white text-center px-4 py-2.5 text-sm md:text-base font-black leading-relaxed">
-      🌙 {status.message}
-      {status.mode === 'auto' && <span className="block md:inline md:mr-3 text-white/85 font-bold text-xs md:text-sm">مواعيد الطلب: {fmtTime(status.openTime)} – {fmtTime(status.closeTime)}</span>}
+    <div className="bg-gradient-to-l from-[#8d1710] via-[#ef321b] to-[#8d1710] text-white text-center px-4 py-2 text-sm font-black leading-snug whitespace-nowrap overflow-x-auto scrollbar-none">
+      🌙 {lang === 'en' ? "We're closed now" : 'قفلنا دلوقتي'}
     </div>
   );
+};
+
+// رسالة القفل الكاملة (صفحة السلة): الإنجليزي ترجمة للرسالة الافتراضية بس، والرسالة المخصصة بتظهر زي ما هي
+const closedMsgForLang = (msg, lang) => {
+  if (lang !== 'en') return msg || '';
+  if (!msg) return "We're closed now";
+  if (msg.includes('قفلنا دلوقتي')) return "We're closed now — we'll reopen in the morning, see you at Bahbah Burger!";
+  return msg;
 };
 
 // زراير سريعة في شاشة الكاشير
@@ -329,6 +337,23 @@ const CardQty = ({ item, cart, setCart, soldOut }) => {
   );
 };
 
+// ================= وصف الصنف في الكارت: سطرين + زر «المكونات» يفتح الوصف كامل =================
+const ItemDesc = ({ text, lang }) => {
+  const [open, setOpen] = useState(false);
+  if (!text) return null;
+  const long = text.length > 60;
+  return (
+    <div>
+      <p className={`text-[13px] text-white/70 mt-1 sm:mt-2 leading-relaxed ${open ? '' : 'line-clamp-2'} min-h-[32px] sm:min-h-[40px]`}>{text}</p>
+      {long && (
+        <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen(!open); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } }} className="inline-block text-[11px] sm:text-xs text-[#FFB800] font-bold mt-0.5 underline underline-offset-2 cursor-pointer">
+          {open ? (lang === 'en' ? 'Show less' : 'أقل') : (lang === 'en' ? 'Ingredients' : 'المكونات')}
+        </span>
+      )}
+    </div>
+  );
+};
+
 // ================= 1. صفحة الرئيسية =================
 const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDetails, menuRef, cart, setCart }) => {
   const t = translations[lang];
@@ -368,7 +393,7 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
               <div className="text-[48px] sm:text-[72px] md:text-[98px] lg:text-[115px] text-[#ef321b] mt-1 drop-shadow-[0_10px_20px_rgba(239,50,27,0.5)]">IS COMING</div>
             </div>
             <div className="mt-6 text-[#ef321b] italic font-black text-lg sm:text-2xl md:text-3xl tracking-wide drop-shadow-md" style={{ fontFamily: 'cursive' }}>Smash Burgers & Nashville Chicken</div>
-            <p className="mt-3 md:mt-5 text-white/90 text-sm sm:text-base md:text-xl font-bold max-w-md leading-relaxed" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+            <p className="mt-3 md:mt-5 text-white/90 text-sm sm:text-base md:text-xl font-bold max-w-md leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
               {lang === 'ar' ? 'مش مجرد برجر.. ده بحبح! 🔥' : "Not just a burger... This is Bahbah! 🔥"}
             </p>
             <button onClick={scrollToMenu} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="inline-flex items-center justify-center gap-5 mt-4 md:mt-7 bg-[#ed321c] hover:bg-[#ff4528] text-white px-8 md:px-10 py-3.5 md:py-4 font-black text-base md:text-lg transition-all duration-300 shadow-[0_12px_40px_rgba(237,50,28,.28)] cursor-pointer active:scale-[0.98]" style={{ clipPath: 'polygon(3% 0, 97% 0, 100% 18%, 98% 84%, 94% 100%, 4% 100%, 0 78%, 2% 14%)' }}>
@@ -409,8 +434,8 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
           </div>
 
           <div className="w-full">
-            <div className="flex gap-2 overflow-x-auto pb-5 mb-4 scrollbar-none">
-              {categories.map((cat) => (
+            <div className="flex gap-2 overflow-x-auto pb-5 mb-4 scrollbar-none pe-10" style={{ maskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)', WebkitMaskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)' }}>
+              {categories.filter(cat => (cat.name || '').trim()).map((cat) => (
                 <button key={cat._id} onClick={() => setSelectedHomeCat(cat.name)} className={`shrink-0 px-7 py-3 font-bold border transition-all active:scale-[0.97] ${selectedHomeCat === cat.name ? 'bg-[#ef321b] text-white border-[#ef321b]' : 'bg-[#111] text-white/60 border-white/5 hover:border-white/20'}`} style={selectedHomeCat === cat.name ? { clipPath: 'polygon(4% 0,96% 0,100% 22%,97% 90%,91% 100%,5% 97%,0 80%,2% 12%)' } : {}}>
                   {catNameAr(cat, lang)}
                 </button>
@@ -432,16 +457,16 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
                       <div className="p-3 sm:p-5 flex flex-col flex-1 justify-between w-full">
                         <div>
                           <h3 className="text-sm sm:text-xl font-black italic uppercase truncate">{itemNameAr(item, lang)}</h3>
-                          <p className="text-[11px] sm:text-sm text-white/45 mt-1 sm:mt-2 line-clamp-2 min-h-[32px] sm:min-h-[40px]">{itemDescAr(item, lang)}</p>
+                          <ItemDesc text={itemDescAr(item, lang)} lang={lang} />
                         </div>
                         <div className="flex items-center justify-between mt-3 sm:mt-6">
-                          <div className="text-[#ef321b] text-sm sm:text-xl font-black">
+                          <div className="text-[#ef321b] text-sm sm:text-xl font-black" dir="ltr">
                             {item.discount > 0 && basePrice > 0 ? (
-                              <div className="flex items-center gap-1 sm:gap-2">
-                                <span>EGP {price}</span>
-                                <span className="text-[9px] sm:text-xs text-zinc-500 line-through">EGP {basePrice}</span>
+                              <div className="flex items-center gap-2 sm:gap-3">
+                                <span>{price} ج.م</span>
+                                <span className="text-xs sm:text-base text-zinc-500 line-through">{basePrice} ج.م</span>
                               </div>
-                            ) : `EGP ${basePrice}`}
+                            ) : `${basePrice} ج.م`}
                           </div>
                           <CardQty item={item} cart={cart} setCart={setCart} soldOut={soldOut} />
                         </div>
@@ -491,8 +516,8 @@ const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, se
           </div>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto py-7 scrollbar-none border-b border-white/5">
-          {categories.map(cat => (
+        <div className="flex gap-2 overflow-x-auto py-7 scrollbar-none border-b border-white/5 pe-10" style={{ maskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)', WebkitMaskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)' }}>
+          {categories.filter(cat => (cat.name || '').trim()).map(cat => (
             <button key={cat._id} onClick={() => setSelectedCategory(cat.name)} className={`shrink-0 px-8 py-3 font-black transition-all active:scale-[0.97] ${selectedCategory === cat.name ? 'bg-[#ef321b] text-white' : 'bg-[#111] text-white/55 border border-white/10 hover:border-white/30'}`} style={selectedCategory === cat.name ? { clipPath: 'polygon(4% 0,96% 0,100% 22%,97% 90%,91% 100%,5% 97%,0 80%,2% 12%)' } : {}}>{catNameAr(cat, lang)}</button>
           ))}
         </div>
@@ -526,16 +551,16 @@ const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, se
                             <div className="p-3 sm:p-5 flex flex-col flex-1 justify-between w-full">
                               <div>
                                 <h3 className="text-sm sm:text-xl font-black italic uppercase truncate">{itemNameAr(item, lang)}</h3>
-                                <p className="text-[11px] sm:text-sm text-white/45 mt-1 sm:mt-2 line-clamp-2 min-h-[32px] sm:min-h-[40px]">{itemDescAr(item, lang)}</p>
+                                <ItemDesc text={itemDescAr(item, lang)} lang={lang} />
                               </div>
                               <div className="flex items-center justify-between mt-3 sm:mt-6">
-                                <div className="flex items-center gap-1.5 sm:gap-2" dir="ltr">
+                                <div className="flex items-center gap-2 sm:gap-3" dir="ltr">
                                   <span className="text-[#ef321b] text-sm sm:text-xl font-black whitespace-nowrap">
-                                    EGP {item.discount > 0 && basePrice > 0 ? price : basePrice}
+                                    {item.discount > 0 && basePrice > 0 ? price : basePrice} ج.م
                                   </span>
                                   {item.discount > 0 && basePrice > 0 && (
-                                    <span className="text-[10px] sm:text-sm text-zinc-500 line-through whitespace-nowrap">
-                                      EGP {basePrice}
+                                    <span className="text-xs sm:text-base text-zinc-500 line-through whitespace-nowrap">
+                                      {basePrice} ج.م
                                     </span>
                                   )}
                                 </div>
@@ -936,9 +961,10 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       <h2 className="text-3xl font-black text-[#FFB800] mb-8 border-b border-[#1A0B0E] pb-4">{t.cart}</h2>
       {reorderNotice && <div className="bg-amber-500/10 border border-amber-500/50 text-amber-300 rounded-2xl p-4 text-sm font-bold mb-6 flex items-start justify-between gap-3"><span>{reorderNotice}</span><button type="button" onClick={() => setReorderNotice('')} className="text-amber-300 underline shrink-0">✕</button></div>}
       {cart.length === 0 ? (
-        <div className="border border-[#1F0A0E] bg-[#100609] rounded-[2.5rem] p-16 text-center">
-          <h2 className="text-2xl font-bold text-zinc-400 mb-4">{t.emptyCart}</h2>
-          <Link to="/menu" className="text-[#FFB800] underline hover:text-white">{t.backToMenu}</Link>
+        <div className="border border-[#1F0A0E] bg-[#100609] rounded-[2.5rem] p-10 sm:p-16 text-center">
+          <div className="text-6xl mb-4">🛒</div>
+          <h2 className="text-2xl font-bold text-zinc-400 mb-6">{t.emptyCart}</h2>
+          <Link to="/menu" className="inline-block bg-[#FF4500] hover:bg-[#E03D00] text-white font-black text-lg px-10 py-4 rounded-2xl transition active:scale-[0.98] shadow-lg shadow-orange-500/30">{t.orderNow}</Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -974,7 +1000,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                 <div className="space-y-2">
                   {suggestions.map((sug) => (
                     <div key={sug._id} className="flex items-center justify-between gap-2 bg-[#050304] border border-[#1F0A0E] rounded-2xl px-3 py-2">
-                      <div><p className="text-sm font-bold text-white">{itemNameAr(sug, lang)}</p><p className="text-xs text-[#FFB800] font-bold">{getDiscountedPrice(sug.price, sug.discount)} ج</p></div>
+                      <div><p className="text-sm font-bold text-white">{itemNameAr(sug, lang)}</p><p className="text-xs text-[#FFB800] font-bold">{getDiscountedPrice(sug.price, sug.discount)} ج.م</p></div>
                       <button type="button" onClick={() => addSuggestion(sug)} className="bg-[#FF4500] text-white text-xs font-black px-3 py-2 rounded-xl shrink-0">➕ ضيف</button>
                     </div>
                   ))}
@@ -982,14 +1008,14 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
               </div>
             )}
             <div className="mt-6 pt-4 border-t border-[#1F0A0E] space-y-2 text-sm text-zinc-300">
-              <div className="flex justify-between"><span>سعر الأصناف:</span><span className="font-bold text-white">{itemsTotal} ج</span></div>
-              {orderType === 'delivery' && <div className="flex justify-between"><span>سعر التوصيل:</span><span className="font-bold text-[#FFB800]">{deliveryFee} ج</span></div>}
+              <div className="flex justify-between"><span>سعر الأصناف:</span><span className="font-bold text-white">{itemsTotal} ج.م</span></div>
+              {orderType === 'delivery' && <div className="flex justify-between"><span>سعر التوصيل:</span><span className="font-bold text-[#FFB800]">{deliveryFee} ج.م</span></div>}
               {orderType === 'delivery' && deliveryEta && <div className="flex justify-between"><span>⏱️ وقت التوصيل المتوقع:</span><span className="font-bold text-green-400">{deliveryEta.low === deliveryEta.high ? `${deliveryEta.low} دقيقة` : `${deliveryEta.low}–${deliveryEta.high} دقيقة`}</span></div>}
               {orderType === 'delivery' && !selectedZone && <p className="text-[11px] text-zinc-500">الوقت التقريبي حسب المنطقة — هيتحدد لما تختار منطقتك.</p>}
             </div>
             <div className="pt-3 mt-2 border-t border-[#1F0A0E] space-y-2">
               {promoApplied ? (
-                <div className="flex justify-between items-center"><span className="text-green-400 font-bold text-sm">🏷️ كود {promoApplied.code}: -{promoDiscount} ج</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-zinc-400 underline">إلغاء الكود</button></div>
+                <div className="flex justify-between items-center"><span className="text-green-400 font-bold text-sm">🏷️ كود {promoApplied.code}: -{promoDiscount} ج.م</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-zinc-400 underline">إلغاء الكود</button></div>
               ) : (
                 <div>
                   <div className="flex gap-2">
@@ -1005,15 +1031,15 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                   <div className="flex gap-2 items-center mt-1">
                     <select value={loyaltyBlocks} onChange={(e) => setLoyaltyBlocks(Number(e.target.value))} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">
                       <option value={0}>من غير استبدال نقاط</option>
-                      {Array.from({ length: maxLoyaltyBlocks }, (_, i) => i + 1).map(n => (<option key={n} value={n}>استبدل {n * 100} نقطة = خصم {n * 10} ج</option>))}
+                      {Array.from({ length: maxLoyaltyBlocks }, (_, i) => i + 1).map(n => (<option key={n} value={n}>استبدل {n * 100} نقطة = خصم {n * 10} ج.م</option>))}
                     </select>
                   </div>
-                  {loyaltyDiscount > 0 && <p className="text-xs text-green-400 font-bold mt-1">خصم النقاط: -{loyaltyDiscount} ج</p>}
+                  {loyaltyDiscount > 0 && <p className="text-xs text-green-400 font-bold mt-1">خصم النقاط: -{loyaltyDiscount} ج.م</p>}
                 </div>
               )}
               {isLoggedInCustomer && loyaltyBalance > 0 && loyaltyBalance < 100 && <p className="text-[11px] text-zinc-500">⭐ عندك {loyaltyBalance} نقطة — لما توصل 100 نقطة تقدر تستبدلهم بخصم 10 ج.</p>}
             </div>
-            {orderDiscount > 0 && <div className="flex justify-between"><span>الخصم:</span><span className="font-bold text-green-400">-{orderDiscount} ج</span></div>}
+            {orderDiscount > 0 && <div className="flex justify-between"><span>الخصم:</span><span className="font-bold text-green-400">-{orderDiscount} ج.م</span></div>}
             <div className="mt-4 pt-4 border-t-2 border-[#FF4500] flex justify-between items-center"><span className="text-lg font-bold">{t.total}</span><span className="text-2xl font-black text-[#FFB800]">{finalTotal} جنيه</span></div>
           </div>
           <div className="bg-[#100609] rounded-[2.5rem] p-8 border border-[#1F0A0E] flex flex-col justify-between">
@@ -1088,9 +1114,9 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
               </div>
             )}
             {storeClosed && (
-              <div className="mt-6 bg-red-500/10 border border-red-500/40 text-red-300 rounded-2xl p-4 text-sm font-bold text-center leading-relaxed">🌙 {storeStatus.message}</div>
+              <div className="mt-6 bg-red-500/10 border border-red-500/40 text-red-300 rounded-2xl p-4 text-sm font-bold text-center leading-relaxed">{closedMsgForLang(storeStatus.message, lang)}</div>
             )}
-            <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? '🌙 الطلب مقفول دلوقتي' : t.whatsappOrder}</button>
+            <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? (lang === 'en' ? 'Orders are closed now' : 'الطلب مقفول دلوقتي') : t.whatsappOrder}</button>
           </div>
         </div>
       )}
@@ -1394,14 +1420,14 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
                       {(o.items || []).map((it, idx) => (
                         <div key={idx} className="text-sm">
                           <span className="text-white">{it.quantity}× {itemNameAr({ name: it.name }, lang)}</span>
-                          <span className="text-[#FFB800]"> — {it.price * it.quantity} ج</span>
+                          <span className="text-[#FFB800]"> — {it.price * it.quantity} ج.م</span>
                           {(it.modifiers || []).map((m, i) => (<p key={i} className="text-xs text-zinc-400 pr-3">- {localizeModifierOption(m, lang)}</p>))}
                           {it.notes && <p className="text-xs text-[#FFB800] pr-3">📝 {it.notes}</p>}
                         </div>
                       ))}
                     </div>
                     <div className="flex justify-between items-center pt-3 border-t border-[#1F0A0E] text-sm font-bold">
-                      <span>الإجمالي:</span><span className="text-[#FFB800] text-lg font-black">{o.grandTotal} ج</span>
+                      <span>الإجمالي:</span><span className="text-[#FFB800] text-lg font-black">{o.grandTotal} ج.م</span>
                     </div>
                     {o.status === 'completed' && Number(o.loyaltyPointsEarned) > 0 && <p className="text-xs text-green-400 font-bold mt-2">🎉 تم إضافة {o.loyaltyPointsEarned} نقطة، تقدر تستبدلهم بخصم</p>}
                     <div className="flex gap-2 mt-4 flex-wrap">
@@ -1618,7 +1644,7 @@ const BahbahLoader = () => {
 };
 
 // ================= شات دعم العملاء (ويدجت العميل — شاشات العميل بس) =================
-const CustomerChatWidget = () => {
+const CustomerChatWidget = ({ hidden }) => {
   const [open, setOpen] = useState(false);
   const [identified, setIdentified] = useState(false);
   const [token, setToken] = useState(null);
@@ -1733,7 +1759,7 @@ const CustomerChatWidget = () => {
   };
 
   return (
-    <div dir="rtl" className="fixed bottom-4 left-4 z-[70] flex flex-col items-start gap-3">
+    <div dir="rtl" className={`fixed bottom-4 left-4 z-[70] flex flex-col items-start gap-3${hidden ? ' hidden' : ''}`}>
       {open && (
         <div className="anim-panel-in w-[92vw] max-w-sm h-[62vh] max-h-[540px] bg-[#100609] border border-[#FF4500]/50 rounded-3xl shadow-2xl shadow-black/60 flex flex-col overflow-hidden">
           <div className="bg-[#FF4500] px-4 py-3 flex items-center justify-between shrink-0">
@@ -1904,7 +1930,9 @@ function App() {
 
     if (migratedGroups.length > 0) {
       setSelectedItemDetail({ ...item, modifierGroups: migratedGroups });
-      setSelectedModifiers({});
+      // نختار أول حجم افتراضياً عشان السعر ميظهرش 0 أبداً (سعر الأساس = أول حجم)
+      const sizeIdx = migratedGroups.findIndex(g => /حجم|size/i.test(g.name || ''));
+      setSelectedModifiers(sizeIdx >= 0 && migratedGroups[sizeIdx].options?.length ? { [sizeIdx]: [0] } : {});
       setItemNotes('');
       track('ViewContent', { content_name: item.name, content_ids: [String(item._id)], content_type: 'product', value: getDiscountedPrice(item.price, item.discount), currency: 'EGP' });
     } else {
@@ -1945,6 +1973,17 @@ function App() {
     }
   }
 
+  // سعر الأساس (أول حجم) — عشان السعر المعروض ميبقاش 0 أبداً حتى لو لسه مختارش حجم
+  const modalBasePrice = (() => {
+    if (!selectedItemDetail) return 0;
+    if (selectedItemDetail.price > 0) return getDiscountedPrice(selectedItemDetail.price, selectedItemDetail.discount);
+    const groups = selectedItemDetail.modifierGroups || [];
+    const sizeGroup = groups.find(g => /حجم|size/i.test(g.name || ''));
+    const firstPriced = sizeGroup?.options?.[0] || groups.flatMap(g => g.options || []).find(o => (o.price || 0) > 0);
+    return firstPriced ? getDiscountedPrice(firstPriced.price, selectedItemDetail.discount) : 0;
+  })();
+  const modalDisplayPrice = modalFinalPrice > 0 ? modalFinalPrice : modalBasePrice;
+
   const handleAddCustomizedItemToCart = () => {
     if (!isFormValid()) return;
     let modifiersInfo = [];
@@ -1952,7 +1991,7 @@ function App() {
       (selectedModifiers[gIndex] || []).forEach(oIndex => {
         const opt = group.options[oIndex];
         const finalOptPrice = getDiscountedPrice(opt.price, selectedItemDetail.discount);
-        modifiersInfo.push(`${group.name}: ${opt.name} ${finalOptPrice > 0 ? `(+${finalOptPrice} ج)` : ''}`.trim());
+        modifiersInfo.push(`${group.name}: ${opt.name} ${finalOptPrice > 0 ? `(+${finalOptPrice} ج.م)` : ''}`.trim());
       });
     });
 
@@ -2011,7 +2050,7 @@ function App() {
             </Link>
           </div>
         </div>
-        <StoreClosedBanner status={storeStatus} />
+        <StoreClosedBanner status={storeStatus} lang={lang} />
       </nav>}
 
       <div className="flex-1">
@@ -2044,7 +2083,7 @@ function App() {
                 <div className="flex justify-between items-start gap-3">
                   <h3 className="text-xl font-black text-gray-900 leading-tight">{itemNameAr(selectedItemDetail, lang)}</h3>
                   <span className="text-lg font-black text-[#FF4500] whitespace-nowrap" dir="ltr">
-                    {selectedItemDetail.discount > 0 ? getDiscountedPrice(selectedItemDetail.price, selectedItemDetail.discount) : selectedItemDetail.price} ج.م
+                    {modalBasePrice} ج.م
                   </span>
                 </div>
                 {selectedItemDetail.description && (
@@ -2103,9 +2142,7 @@ function App() {
                                   </>
                                 ) : `+ ج.م ${opt.price}`}
                               </span>
-                            ) : (
-                              <span className="text-[13px] text-gray-400 font-medium">أساسي</span>
-                            )}
+                            ) : null}
                             <input type={group.max === 1 ? 'radio' : 'checkbox'} checked={isSelected} disabled={isDisabled} onChange={() => handleModifierSelection(gIndex, oIndex, group.max)} className="hidden" />
                           </label>
                         );
@@ -2125,7 +2162,7 @@ function App() {
             {/* 5. زر الإضافة للسلة */}
             <div className="bg-white p-3 border-t border-gray-200 shrink-0">
               <button onClick={handleAddCustomizedItemToCart} disabled={!isFormValid()} className={`w-full flex items-center justify-between font-bold py-3 px-5 rounded-xl transition active:scale-[0.98] ${isFormValid() ? 'bg-[#FF4500] text-white hover:bg-[#E03D00] shadow-lg shadow-orange-500/30' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-                <span className="text-sm">{modalFinalPrice} ج.م</span>
+                <span className="text-sm">{modalDisplayPrice} ج.م</span>
                 <span className="text-sm">إضافة للسلة</span>
               </button>
             </div>
@@ -2133,12 +2170,18 @@ function App() {
         </div>
       )}
 
-      {!isStaffPage && <footer id="footer" onClick={handleSecretLogoClick} className="bg-[#080808] border-t border-[#8d1710] mt-0 text-white/45 py-12 text-center text-xs cursor-default select-none">
-        <div className="text-[#ef321b] text-3xl font-black italic mb-3">BAHBAH BURGER</div>
-        جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger
+      {!isStaffPage && <footer id="footer" onClick={handleSecretLogoClick} className="bg-[#080808] border-t border-[#8d1710] mt-0 text-white/60 py-10 px-4 text-center cursor-default select-none">
+        <div className="text-[#ef321b] text-3xl font-black italic mb-4">BAHBAH BURGER</div>
+        <div className="flex flex-col items-center gap-2 text-sm font-bold text-white/70">
+          <span>📍 {lang === 'en' ? 'Al Jawhara Mall, El Shorouk City' : 'مول الجوهرة، مدينة الشروق'}</span>
+          <a href={`tel:${RESTAURANT_PHONE}`} dir="ltr" className="hover:text-white transition">📞 {RESTAURANT_PHONE}</a>
+          <span>🕐 {lang === 'en' ? 'Daily 12:00 PM – 3:00 AM' : 'يومياً 12:00 ظهراً – 03:00 فجراً'}</span>
+          <a href="https://www.google.com/maps/search/?api=1&query=Bahbah+Burger+Al+Jawhara+Mall+El+Shorouk" target="_blank" rel="noreferrer" className="text-[#FFB800] underline underline-offset-2 hover:text-white transition">🗺️ {lang === 'en' ? 'View on map' : 'الموقع على الخريطة'}</a>
+        </div>
+        <p className="mt-6 text-xs text-white/45 leading-relaxed">جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger</p>
       </footer>}
 
-      {['/', '/menu', '/cart', '/my-orders'].includes(location.pathname) && <CustomerChatWidget />}
+      {['/', '/menu', '/cart', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
     </div>
   );
 }
