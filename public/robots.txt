@@ -3,5 +3,4 @@ Disallow: /pos
 Disallow: /cashier
 Disallow: /reports
 Disallow: /accountant
-Disallow: /secret-admin-dashboard
 Sitemap: https://bahbah-burger.vercel.app/sitemap.xml
