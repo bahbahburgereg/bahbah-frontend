@@ -263,6 +263,12 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     requestPrint(makePrint('تقرير الوردية (X) - لحظي', rep, { expectedCash: rep.expectedCash }), 'report');
   };
 
+  // جرد المطبخ (كميات بس، من غير أي فلوس) — للوردية المفتوحة لحد دلوقتي، من غير تقفيل
+  const printKitchen = () => {
+    if (!rep) return;
+    requestPrint(makePrint('جرد مطبخ — نيت سيلز (لحظي)', rep, { status: 'open' }), 'kitchen-summary');
+  };
+
   const doClose = async () => {
     if (closeBusy) return;
     setCloseBusy(true);
@@ -351,6 +357,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
             </div>
             <div className="grid grid-cols-2 gap-3">
               <button type="button" onClick={printNet} disabled={!rep} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-3 rounded-xl font-black text-sm">🖨️ اطبع ملخص المبيعات<span className="block text-[11px] font-bold text-blue-100">من غير ما تقفل الوردية</span></button>
+              <button type="button" onClick={printKitchen} disabled={!rep} className="col-span-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl font-black text-sm">🍳 🖨️ جرد المطبخ<span className="block text-[11px] font-bold text-green-100">كميات بس من غير فلوس — لحد دلوقتي، من غير تقفيل</span></button>
               <button type="button" onClick={() => setCloseOpen(true)} className="bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-black text-sm">🔒 تقفيل الوردية<span className="block text-[11px] font-bold text-red-100">وطباعة تقرير الوردية</span></button>
             </div>
           </div>
@@ -513,6 +520,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                   <span className="text-zinc-400">{c.count} أوردر</span>
                   <span className="text-[#FFB800] font-black">{money(c.report?.grossSales ?? c.total)}</span>
                   <button type="button" onClick={() => requestPrint(printForClosed(c), 'report')} className="bg-zinc-700 text-white px-3 py-1 rounded-lg text-xs font-bold">🖨️ طباعة</button>
+                  <button type="button" onClick={() => requestPrint(printForClosed(c), 'kitchen-summary')} className="bg-green-700 text-white px-3 py-1 rounded-lg text-xs font-bold">🍳 جرد المطبخ</button>
                 </div>
               );
             })}
