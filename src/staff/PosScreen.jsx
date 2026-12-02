@@ -48,6 +48,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [presets, setPresets] = useState(readPosPresets);
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountPhone, setAccountPhone] = useState('');
   const [locUrl, setLocUrl] = useState('');
   const [phoneHint, setPhoneHint] = useState(null);
   const [address, setAddress] = useState('');
@@ -92,7 +94,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
 
   const resetForm = () => {
     clientRefRef.current = null;
-    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup'); clearPromoCode();
+    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAccountName(''); setAccountPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup'); clearPromoCode();
   };
   const cancelEdit = () => {
     setCart(stashRef.current || []); stashRef.current = null; resetForm();
@@ -342,6 +344,19 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     return () => { cancelled = true; };
   }, [custPhone, orderType, zones.length]);
 
+  // لو رقم تليفون الشخص ده اتكتب قبل كده مع اسم، الاسم يتملّى لوحده (من أوردرات متوسمة قبل كده بس)
+  useEffect(() => {
+    if (editOrder) return;
+    const p = normalizePhoneDigits(accountPhone);
+    if (!p || p.length < 6) return;
+    const t = setTimeout(() => {
+      authFetch(`/api/pos/account-name?phone=${encodeURIComponent(p)}`).then((r) => r.json()).then((d) => {
+        if (d && d.name) setAccountName((prev) => (prev.trim() ? prev : d.name));
+      }).catch(() => {});
+    }, 400);
+    return () => clearTimeout(t);
+  }, [accountPhone]);
+
   const resetCustomerPin = async () => {
     const p = normalizePhoneDigits(custPhone);
     if (!isEgMobile(p)) return;
@@ -407,6 +422,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
         orderType, paymentMethod: pay, talabatNo: talabatNo.trim(), discountType, discountPercent: discountType === 'amount' ? 0 : discount, discountAmount: discountType === 'amount' ? discount : undefined,
         discountReason: discountReason.trim(), orderNote: orderNote.trim(),
+        accountName: accountName.trim(), accountPhone: normalizePhoneDigits(accountPhone),
         promoCode: appliedPromo ? appliedPromo.code : (promoPending ? promoCodeInput.trim().toUpperCase() : undefined),
         promoPendingVerification: promoPending || undefined,
         customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
@@ -434,6 +450,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
           talabatNo: talabatNo.trim(), discountType, discountPercent: discountType === 'amount' ? 0 : discount,
           discountAmount, discountReason: discountReason.trim(), orderNote: orderNote.trim(),
+          accountName: accountName.trim(), accountPhone: normalizePhoneDigits(accountPhone),
           customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
           zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
           items: cart.map((l) => ({ itemId: l._id, name: l.name, price: l.unit, quantity: l.qty, modifiers: l.modifiersInfo, notes: l.notes })),
@@ -442,7 +459,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         };
         onCreated(localOrder);
         setToast(`✅ اتسجل أوفلاين ${queued.tempNo} — هيترفع لوحده لما النت يرجع${queued.bridgeWarn ? ' ⚠️ البرنامج المحلي مش شغال، الأوردر محفوظ في المتصفح بس — شغّل start.bat' : ''}`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAccountName(''); setAccountPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
         clearPromoCode();
         setBusy(false);
         return;
@@ -455,7 +472,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         clientRefRef.current = null;
         onCreated(data);
         setToast(`✅ أوردر #${data.orderId} اتبعت للمطبخ`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setCustName(''); setCustPhone(''); setAccountName(''); setAccountPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
       }
     } catch (e) {
       if (e.message === 'unauthorized') alert('انتهت الجلسة، سجّل دخول تاني وحاول تاني — الأوردر مش هيتكرر.');
@@ -650,6 +667,15 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
             {promoMsg && <p className="text-[11px] mt-1 font-bold text-amber-400">{promoMsg}</p>}
           </div>
 
+          {!editOrder && (
+            <div>
+              <span className="text-xs text-zinc-400 font-bold">👤 اسم الشخص (اختياري)</span>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="اسم الشخص" className={inp} />
+                <input value={accountPhone} onChange={(e) => setAccountPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم التليفون" className={inp} dir="ltr" />
+              </div>
+            </div>
+          )}
 
           {editOrder && orderType === 'delivery' && <p className="text-[11px] text-zinc-400">📍 {editOrder.customerAddress} — بيانات التوصيل مش بتتعدّل</p>}
           {!editOrder && orderType !== 'delivery' && (

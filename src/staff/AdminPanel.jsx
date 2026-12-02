@@ -663,6 +663,73 @@ const PromoCodesPanel = ({ adminFetch }) => {
   );
 };
 
+const AccountPeoplePanel = ({ adminFetch }) => {
+  const cairoMonth = () => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+      const g = (t) => parts.find((p) => p.type === t).value;
+      let y = Number(g('year')); let m = Number(g('month')); const d = Number(g('day')); const h = Number(g('hour'));
+      if (h < 6 && d === 1) { m -= 1; if (m === 0) { m = 12; y -= 1; } }
+      return `${y}-${String(m).padStart(2, '0')}`;
+    } catch { return new Date().toISOString().slice(0, 7); }
+  };
+  const [month, setMonth] = useState(cairoMonth);
+  const [people, setPeople] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [openKey, setOpenKey] = useState(null);
+  const load = async (mo) => {
+    setLoading(true);
+    try {
+      const r = await adminFetch(`/api/admin/account-people?month=${mo}`);
+      const j = await r.json().catch(() => ({}));
+      if (Array.isArray(j.people)) setPeople(j.people);
+    } catch {}
+    setLoading(false);
+  };
+  useEffect(() => { load(month); }, [month]);
+  const fmtTime = (t) => { try { return new Date(t).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+  const totalMonth = people.reduce((s, p) => s + (Number(p.total) || 0), 0);
+  return (
+    <div className="bg-[#100609] p-8 rounded-[2.5rem] border border-[#1F0A0E] mb-8 shadow-2xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h3 className="text-2xl font-black text-[#FFB800]">👥 أوردرات الأشخاص</h3>
+        <div className="flex gap-2 items-center">
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-sm text-white" dir="ltr" />
+          <button type="button" onClick={() => load(month)} className="bg-[#FF4500] px-4 py-2 rounded-xl text-sm font-black text-white">🔄 تحديث</button>
+        </div>
+      </div>
+      {loading && <p className="text-zinc-400 text-sm">⏳ بنحمّل...</p>}
+      {people.length === 0 && !loading ? <p className="text-zinc-500 text-sm">لسه مفيش أوردرات بالاسم في الشهر ده.</p> : (
+        <div className="space-y-3">
+          <p className="text-sm text-zinc-400">إجمالي الشهر: <span className="text-[#FFB800] font-black">{totalMonth} ج</span> · {people.length} شخص</p>
+          {people.map((p, i) => {
+            const key = `${p.phone || ''}|${p.name || ''}|${i}`;
+            const open = openKey === key;
+            return (
+              <div key={key} className="bg-[#050304] border border-[#1F0A0E] rounded-2xl overflow-hidden">
+                <button type="button" onClick={() => setOpenKey(open ? null : key)} className="w-full flex items-center justify-between gap-2 px-5 py-3.5 text-right">
+                  <span className="font-black text-white">{p.name || '—'}{p.phone ? <span className="text-zinc-400 text-sm font-bold"> · {p.phone}</span> : null}</span>
+                  <span className="text-sm text-zinc-400">{p.orders} أوردر · <span className="text-[#FFB800] font-black">{p.total} ج</span> {open ? '▲' : '▼'}</span>
+                </button>
+                {open && (
+                  <div className="border-t border-[#1F0A0E] px-5 py-3 space-y-1.5">
+                    {p.items.map((it, j) => (
+                      <div key={j} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="text-zinc-300">#{it.orderId} · {fmtTime(it.createdAt)}{it.itemsSummary ? ` — ${it.itemsSummary}` : ''}</span>
+                        <span className="text-[#FFB800] font-black whitespace-nowrap">{it.total} ج</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fetchCategories, fetchSettings, token, onUnauthorized, onLogout }) => {
   const t = translations[lang];
   const adminFetch = (path, options = {}) => authRequest(token, path, options, onUnauthorized);
@@ -957,6 +1024,8 @@ const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fet
       <AuditLogPanel adminFetch={adminFetch} />
 
       <MarginReportPanel adminFetch={adminFetch} />
+
+      <AccountPeoplePanel adminFetch={adminFetch} />
 
       <div className="bg-[#100609] p-8 rounded-[2.5rem] border border-[#FF4500]/40 mb-8 shadow-2xl">
         <h3 className="text-xl font-bold text-[#FFB800] mb-4">🚚 إدارة مناطق التوصيل وأسعارها</h3>
