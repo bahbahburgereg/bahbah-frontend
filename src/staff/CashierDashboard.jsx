@@ -1143,10 +1143,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveDriverCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
           )}
           {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType === 'delivery' && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز للتوصيل</button>
+            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز وتم التسليم</button>
           )}
           {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType !== 'delivery' && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::ready`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'ready')} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز للاستلام</button>
+            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز وتم الاستلام</button>
           )}
           {ord.status === 'ready' && (
             <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">{ord.orderType === 'delivery' ? '🛵 جاهز للتوصيل' : '🏁 تم التسليم'}</button>
