@@ -203,6 +203,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   // علم مشغول منفصل لكل إجراء عشان إجراء ميمنعش أو يكرر إجراء تاني
   const [mvBusy, setMvBusy] = useState(false);
   const [closeBusy, setCloseBusy] = useState(false);
+  const [dayBusy, setDayBusy] = useState(false);
   const [settleBusy, setSettleBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
 
@@ -268,6 +269,24 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     if (!rep) return;
     requestPrint(makePrint('جرد مطبخ — نيت سيلز (لحظي)', rep, { status: 'open' }), 'kitchen-summary');
   };
+
+  // جرد اليوم الكامل (كميات بس، من غير أي فلوس) — كل ورديات اليوم وكل الكاشيرية، مش معتمد على وردية مفتوحة
+  const printDayKitchen = async () => {
+    if (dayBusy) return;
+    setDayBusy(true);
+    try {
+      const r = await authFetch('/api/reports/day');
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(d.error || 'حصل خطأ'); return; }
+      const dayLabel = new Date(d.from || Date.now()).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      const dayRep = { ...(d.totals || {}), categories: d.categories || [], count: d.totals?.count ?? 0, from: d.from, openedBy: 'كل الورديات' };
+      requestPrint(makePrint('جرد مطبخ — اليوم الكامل', dayRep, { dayKitchen: true, dayLabel }), 'kitchen-summary');
+    } catch (e) {
+      alert('تعذر الاتصال بالسيرفر. جرّب مرة تانية.');
+    }
+    setDayBusy(false);
+  };
+
 
   const doClose = async () => {
     if (closeBusy) return;
@@ -338,6 +357,10 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
 
   return (
     <div className="space-y-5">
+      {/* جرد اليوم الكامل — ظاهر على طول، وردية مفتوحة أو لأ */}
+      <div className="bg-[#100609] border border-green-600/50 rounded-2xl p-4">
+        <button type="button" onClick={printDayKitchen} disabled={dayBusy} className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl font-black text-sm">🍳 🖨️ جرد اليوم الكامل<span className="block text-[11px] font-bold text-green-100">كميات بس من غير فلوس — كل ورديات اليوم، كل الكاشيرية</span></button>
+      </div>
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>

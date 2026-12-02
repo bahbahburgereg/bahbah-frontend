@@ -233,6 +233,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
   const kBoxCat = kCats.find((c) => c.name === 'محتويات البوكسات');
   const kTotalItems = kCats.filter((c) => c.name !== 'محتويات البوكسات').reduce((sum, c) => sum + (Number(c.qty) || 0), 0);
   const kClosed = order.meta?.status === 'closed' || !!order.meta?.closedAt;
+  const isDay = !!order.meta?.dayKitchen;
 
   return createPortal(
     <div id="receipt-print" dir="rtl">
@@ -272,17 +273,17 @@ const Receipt80 = ({ order, type, cashierName }) => {
         <ReportBody order={order} />
       ) : type === 'kitchen-summary' ? (
         <>
-          <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">جرد مطبخ — نيت سيلز</p></div>
+          <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">{isDay ? 'جرد مطبخ — اليوم الكامل' : 'جرد مطبخ — نيت سيلز'}</p>{isDay && <p className="rc-sub">{order.meta?.dayLabel || ''}</p>}</div>
           <div className="rc-line" />
           <div>الكاشير: {order.meta?.closedBy || order.report?.openedBy || '-'}</div>
-          <div>فتح الوردية: {fmtDT(order.report?.from)}</div>
-          {kClosed && <div>تقفيل الوردية: {fmtDT(order.meta?.closedAt)}</div>}
-          <div>الحالة: {kClosed ? 'مقفولة' : 'مفتوحة'}</div>
+          {isDay ? <div>اليوم: {order.meta?.dayLabel || fmtDT(order.report?.from)}</div> : <div>فتح الوردية: {fmtDT(order.report?.from)}</div>}
+          {!isDay && kClosed && <div>تقفيل الوردية: {fmtDT(order.meta?.closedAt)}</div>}
+          {isDay ? <div>اليوم الكامل — كل الورديات</div> : <div>الحالة: {kClosed ? 'مقفولة' : 'مفتوحة'}</div>}
           <div className="rc-line" />
           <div className="rc-row rc-big"><span>عدد الأوردرات</span><span>{order.report?.count || 0}</span></div>
           <div className="rc-line" />
           <div className="rc-center rc-big">الأصناف المباعة والكميات</div>
-          {kCats.length === 0 ? <div className="rc-center">مفيش أصناف مباعة في الوردية</div> : kCats.map((c, i) => (
+          {kCats.length === 0 ? <div className="rc-center">{isDay ? 'مفيش أصناف مباعة النهارده' : 'مفيش أصناف مباعة في الوردية'}</div> : kCats.map((c, i) => (
             <div key={i} style={{ marginTop: 8 }}>
               <div className="rc-row" style={{ fontSize: 17, fontWeight: 900 }}><span>{c.name}</span><span>{c.qty} قطعة</span></div>
               {(c.items || []).map((it, j) => <div key={j} className="rc-row" style={{ fontSize: 15, fontWeight: 900 }}><span>{it.name}</span><span>× {it.qty}</span></div>)}
@@ -304,7 +305,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
           )}
           <div className="rc-line" />
           <div className="rc-row rc-total"><span>إجمالي الأصناف</span><span>{kTotalItems} قطعة</span></div>
-          <div className="rc-center rc-sub">الكميات تخص الوردية دي فقط — من غير الأوردرات الملغية</div>
+          <div className="rc-center rc-sub">{isDay ? 'الكميات تخص اليوم الكامل — من غير الأوردرات الملغية' : 'الكميات تخص الوردية دي فقط — من غير الأوردرات الملغية'}</div>
         </>
       ) : type === 'kitchen' ? (
         <>
