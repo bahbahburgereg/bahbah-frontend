@@ -1153,10 +1153,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           {ord.status === 'cancelled' && <span className="flex-1 text-center text-zinc-400 text-xs font-bold py-2">الأوردر ملغي</span>}
           {ord.status === 'completed' && <span className="flex-1 text-center text-green-400 text-xs font-bold py-2">تم تسليم الأوردر</span>}
           {(ord.status === 'pending' || ord.status === 'accepted' || ord.status === 'preparing' || ord.status === 'ready') && <button onClick={() => startCancel(ord)} title="إلغاء الأوردر" className="text-red-300 bg-red-500/15 hover:bg-red-500/30 px-3 rounded-xl text-xs font-bold">✖ إلغاء</button>}
-          {ord.source === 'pos' && ord.status !== 'cancelled' && shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id) && (
+          {ord.source === 'pos' && ord.status !== 'cancelled' && (isAdmin || (shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id))) && (
             <button onClick={() => { setEditingOrder(ord); setCashierTab('pos'); }} title="تعديل الأوردر (أصناف / دفع)" className="text-yellow-300 bg-yellow-500/15 hover:bg-yellow-500/30 px-3 rounded-xl text-xs font-bold">✏️ تعديل</button>
           )}
-          {ord.source === 'pos' && ord.status !== 'cancelled' && shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id) && (
+          {ord.source === 'pos' && ord.status !== 'cancelled' && (isAdmin || (shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id))) && (
             <button onClick={() => setPayModal(ord)} title="تغيير طريقة الدفع" className="text-green-300 bg-green-500/15 hover:bg-green-500/30 px-3 rounded-xl text-xs font-bold">💳 الدفع</button>
           )}
           <button onClick={() => requestPrint(ord, 'kitchen')} title="طباعة ورقة المطبخ" className="text-white bg-zinc-700 hover:bg-zinc-600 px-3 rounded-xl text-sm font-bold">🍳</button>
