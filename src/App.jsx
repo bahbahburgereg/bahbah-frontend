@@ -298,19 +298,19 @@ const closedMsgForLang = (msg, lang) => {
 const CardQty = ({ item, cart, setCart, soldOut }) => {
   const count = (cart || []).filter(c => String(c._id) === String(item._id)).length;
   const hasOptions = (item.modifierGroups?.length > 0) || (item.sizes?.length > 0) || (item.addons?.length > 0);
-  const box = "w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center shrink-0";
+  const box = "w-11 h-11 flex items-center justify-center shrink-0";
 
-  if (soldOut) return <span className={`${box} border border-white/15 text-sm sm:text-xl`}>⛔</span>;
+  if (soldOut) return <span className={`${box} rounded-full border border-[var(--bb-border)] text-base`}>⛔</span>;
 
   if (count === 0) {
-    return <span className={`${box} border border-white/15 text-sm sm:text-xl group-hover:bg-[#ef321b] group-hover:border-[#ef321b] transition`}>+</span>;
+    return <span className={`${box} rounded-full bg-[#FF4500] text-white text-2xl font-black shadow-lg shadow-orange-500/30 group-hover:bg-[#E03D00] transition active:scale-90`}>+</span>;
   }
 
   // صنف له اختيارات (حجم/إضافات): نعرض العدد بس، والدوس على الكارت يفتح الاختيارات ويضيف نسخة تانية
   if (hasOptions) {
     return (
       <span className="flex items-center gap-1.5 shrink-0" title="موجود في السلة">
-        <span key={count} className="anim-pop bg-[#ef321b] text-white font-black text-xs sm:text-sm px-2 h-7 sm:h-9 flex items-center justify-center min-w-[2.2rem]">✓ {count}</span>
+        <span key={count} className="anim-pop bg-[#FF4500] text-white font-black text-xs sm:text-sm px-2 h-11 flex items-center justify-center min-w-[2.75rem] rounded-full shadow-lg shadow-orange-500/30">✓ {count}</span>
       </span>
     );
   }
@@ -329,10 +329,10 @@ const CardQty = ({ item, cart, setCart, soldOut }) => {
   };
 
   return (
-    <span className="flex items-center border border-[#ef321b] bg-[#ef321b]/10 shrink-0" onClick={stop}>
-      <span role="button" tabIndex={0} onClick={dec} className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-lg sm:text-xl font-black hover:bg-[#ef321b] cursor-pointer select-none transition active:scale-90">−</span>
-      <span key={count} className="min-w-[1.6rem] sm:min-w-[2rem] text-center font-black text-sm sm:text-lg anim-pop">{count}</span>
-      <span role="button" tabIndex={0} onClick={inc} className="w-7 h-7 sm:w-9 sm:h-9 flex items-center justify-center text-lg sm:text-xl font-black hover:bg-[#ef321b] cursor-pointer select-none transition active:scale-90">+</span>
+    <span className="flex items-center rounded-full border border-[#FF4500] bg-[#FF4500]/10 overflow-hidden shrink-0" onClick={stop}>
+      <span role="button" tabIndex={0} onClick={dec} className="w-11 h-11 flex items-center justify-center text-xl font-black text-[var(--bb-text)] hover:bg-[#FF4500] hover:text-white cursor-pointer select-none transition active:scale-90">−</span>
+      <span key={count} className="min-w-[2rem] text-center font-black text-base text-[var(--bb-text)] anim-pop">{count}</span>
+      <span role="button" tabIndex={0} onClick={inc} className="w-11 h-11 flex items-center justify-center text-xl font-black text-[var(--bb-text)] hover:bg-[#FF4500] hover:text-white cursor-pointer select-none transition active:scale-90">+</span>
     </span>
   );
 };
@@ -344,9 +344,9 @@ const ItemDesc = ({ text, lang }) => {
   const long = text.length > 60;
   return (
     <div>
-      <p className={`text-[13px] text-white/70 mt-1 sm:mt-2 leading-relaxed ${open ? '' : 'line-clamp-2'} min-h-[32px] sm:min-h-[40px]`}>{text}</p>
+      <p className={`text-[13px] text-[var(--bb-muted)] mt-1 sm:mt-2 leading-relaxed ${open ? '' : 'line-clamp-2'} min-h-[32px] sm:min-h-[40px]`}>{text}</p>
       {long && (
-        <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen(!open); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } }} className="inline-block text-[11px] sm:text-xs text-[#FFB800] font-bold mt-0.5 underline underline-offset-2 cursor-pointer">
+        <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen(!open); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } }} className="inline-block text-[11px] sm:text-xs text-[var(--bb-accent)] font-bold mt-0.5 underline underline-offset-2 cursor-pointer">
           {open ? (lang === 'en' ? 'Show less' : 'أقل') : (lang === 'en' ? 'Ingredients' : 'المكونات')}
         </span>
       )}
@@ -354,10 +354,127 @@ const ItemDesc = ({ text, lang }) => {
   );
 };
 
+// ================= كارت الصنف (شبكة: الرئيسية / العروض / معاينة المنيو) =================
+const ItemCard = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
+  const basePrice = item.price > 0 ? item.price : (item.modifierGroups?.[1]?.options?.[0]?.price || 0);
+  const price = getDiscountedPrice(basePrice, item.discount);
+  const soldOut = item.available === false;
+  const curr = lang === 'en' ? 'EGP' : 'ج.م';
+  return (
+    <article className={`anim-rise hover:-translate-y-1 bg-[var(--bb-surface)] border border-[var(--bb-border)] hover:border-[var(--bb-accent)] transition group flex flex-col overflow-hidden rounded-2xl ${soldOut ? 'opacity-60' : ''}`}>
+      <button onClick={() => handleOpenItemDetails(item)} disabled={soldOut} className={`w-full text-left flex flex-col h-full ${soldOut ? 'cursor-not-allowed' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+        <div className="relative aspect-[4/3] overflow-hidden bg-[var(--bb-surface2)] shrink-0 w-full">
+          {soldOut && <span className="absolute top-2 right-2 z-20 bg-red-600 text-white px-2 py-0.5 text-[10px] sm:text-xs font-black rounded-full">⛔ {lang === 'en' ? 'Sold out' : 'غير متاح'}</span>}
+          {item.discount > 0 && <span className="absolute top-2 left-2 z-10 bg-[#FF4500] text-white px-3 py-1 text-xs sm:text-sm font-black shadow-lg rounded-full">{lang === 'en' ? `${item.discount}% OFF` : `خصم ${item.discount}%`}</span>}
+          <img src={item.image || "/item-placeholder.jpg"} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${soldOut ? 'grayscale' : ''}`} />
+        </div>
+        <div className="p-3 sm:p-4 flex flex-col flex-1 justify-between w-full">
+          <div>
+            <h3 className="text-sm sm:text-lg font-black text-[var(--bb-text)] truncate">{itemNameAr(item, lang)}</h3>
+            <ItemDesc text={itemDescAr(item, lang)} lang={lang} />
+          </div>
+          <div className="flex items-center justify-between gap-2 mt-3 flex-wrap">
+            <div className="text-[var(--bb-accent)] text-sm sm:text-xl font-black whitespace-nowrap" dir="ltr">
+              {item.discount > 0 && basePrice > 0 ? (
+                <span className="flex items-center gap-2">
+                  <span>{lang === 'en' ? 'From' : 'من'} {price} {curr}</span>
+                  <span className="text-xs sm:text-sm text-[var(--bb-muted)] line-through font-bold">{basePrice}</span>
+                </span>
+              ) : `${lang === 'en' ? 'From' : 'من'} ${basePrice} ${curr}`}
+            </div>
+            <CardQty item={item} cart={cart} setCart={setCart} soldOut={soldOut} />
+          </div>
+        </div>
+      </button>
+    </article>
+  );
+};
+
+// ================= صف الصنف (صفحة المنيو): صورة + اسم + سعر + زر + =================
+const ItemRow = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
+  const basePrice = item.price > 0 ? item.price : (item.modifierGroups?.[1]?.options?.[0]?.price || 0);
+  const price = getDiscountedPrice(basePrice, item.discount);
+  const soldOut = item.available === false;
+  const curr = lang === 'en' ? 'EGP' : 'ج.م';
+  return (
+    <article className={`bg-[var(--bb-surface)] border border-[var(--bb-border)] hover:border-[var(--bb-accent)] transition group rounded-2xl overflow-hidden ${soldOut ? 'opacity-60' : ''}`}>
+      <button onClick={() => handleOpenItemDetails(item)} disabled={soldOut} className={`w-full flex gap-3 p-3 text-left ${soldOut ? 'cursor-not-allowed' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+        <span className="relative block w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-xl overflow-hidden bg-[var(--bb-surface2)]">
+          {item.discount > 0 && <span className="absolute top-1.5 left-1.5 z-10 bg-[#FF4500] text-white text-[10px] font-black px-2 py-0.5 rounded-full">-{item.discount}%</span>}
+          <img src={item.image || "/item-placeholder.jpg"} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover ${soldOut ? 'grayscale' : ''}`} />
+        </span>
+        <span className="flex-1 min-w-0 flex flex-col justify-between py-0.5 text-start">
+          <span className="block">
+            <span className="block font-black text-[var(--bb-text)] text-base leading-snug truncate">{itemNameAr(item, lang)}</span>
+            {itemDescAr(item, lang) ? <span className="block text-[var(--bb-muted)] text-xs leading-relaxed line-clamp-2 mt-0.5">{itemDescAr(item, lang)}</span> : null}
+          </span>
+          <span className="flex items-center justify-between gap-2 mt-2 flex-wrap">
+            <span className="text-[var(--bb-accent)] font-black whitespace-nowrap" dir="ltr">
+              {lang === 'en' ? 'From' : 'من'} {item.discount > 0 && basePrice > 0 ? price : basePrice} {curr}
+              {item.discount > 0 && basePrice > 0 && <span className="text-xs text-[var(--bb-muted)] line-through font-bold ms-2">{basePrice}</span>}
+            </span>
+            <CardQty item={item} cart={cart} setCart={setCart} soldOut={soldOut} />
+          </span>
+        </span>
+      </button>
+    </article>
+  );
+};
+
+// ================= صفحة العروض (أصناف بخصم حقيقي بس) =================
+const OffersPage = ({ menuItems, lang, handleOpenItemDetails, cart, setCart }) => {
+  const offers = (menuItems || []).filter(i => (i.discount || 0) > 0);
+  return (
+    <section className="min-h-screen">
+      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-10 md:pt-14 pb-28">
+        <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'HOT DEALS' : 'عروض نار'}</div>
+        <h1 className="text-4xl md:text-5xl font-black text-[var(--bb-text)] mt-1">{lang === 'en' ? 'Offers' : 'العروض'}</h1>
+        <p className="mt-2 text-[var(--bb-muted)] font-bold">{offers.length} {lang === 'en' ? 'discounted items — real prices, no tricks.' : 'صنف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.'}</p>
+        {offers.length === 0 ? (
+          <div className="py-20 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] rounded-2xl bg-[var(--bb-surface)] mt-8">{lang === 'en' ? 'No offers right now.' : 'مفيش عروض دلوقتي.'}</div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-8">
+            {offers.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};
+
+// ================= الشريط السفلي (الرئيسية / المنيو / العروض / طلباتي / السلة) =================
+const BottomBar = ({ lang, cart, hasOffers }) => {
+  const loc = useLocation();
+  const tabs = [
+    { to: '/', label: lang === 'en' ? 'Home' : 'الرئيسية', icon: '🏠' },
+    { to: '/menu', label: lang === 'en' ? 'Menu' : 'المنيو', icon: '🍔' },
+    ...(hasOffers ? [{ to: '/offers', label: lang === 'en' ? 'Offers' : 'العروض', icon: '🔥' }] : []),
+    { to: '/my-orders', label: lang === 'en' ? 'My Orders' : 'طلباتي', icon: '📋' },
+    { to: '/cart', label: lang === 'en' ? 'Cart' : 'السلة', icon: '🛒', badge: (cart || []).length },
+  ];
+  return (
+    <nav className="fixed bottom-0 inset-x-0 z-50 bg-[var(--bb-surface)] border-t border-[var(--bb-border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
+      <div className="max-w-[720px] mx-auto grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
+        {tabs.map(tab => {
+          const active = loc.pathname === tab.to;
+          return (
+            <Link key={tab.to} to={tab.to} className={`relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-black transition ${active ? 'text-[var(--bb-accent)]' : 'text-[var(--bb-muted)]'}`}>
+              <span className="text-xl leading-none relative">{tab.icon}{tab.badge > 0 && <span className="absolute -top-1.5 -end-2.5 bg-[#FF4500] text-white text-[9px] w-4 h-4 flex items-center justify-center rounded-full font-black">{tab.badge}</span>}</span>
+              {tab.label}
+              {active && <span className="absolute top-0 inset-x-6 h-0.5 bg-[var(--bb-accent)] rounded-full" />}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+};
+
 // ================= 1. صفحة الرئيسية =================
-const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDetails, menuRef, cart, setCart }) => {
+const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDetails, menuRef, cart, setCart, theme, homeHeat, setHomeHeat, offerItems, storeStatus, minPrice }) => {
   const t = translations[lang];
   const [selectedHomeCat, setSelectedHomeCat] = useState('');
+  const isDark = theme === 'dark';
 
   useEffect(() => {
     if (categories.length > 0 && !selectedHomeCat) {
@@ -371,43 +488,78 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
   };
 
   const filteredHomeItems = menuItems.filter(item => item.category === selectedHomeCat).slice(0, 6);
+  const smashItems = menuItems.filter(item => (item.category || '').toLowerCase().includes('smash') || (item.category || '').includes('سماش')).sort((a, b) => (a.order || 0) - (b.order || 0)).slice(0, 4);
+  const bestItems = smashItems.length > 0 ? smashItems : menuItems.slice(0, 4);
+  const heats = ['Original', 'Hot', 'X Hot'];
+  const heatLabel = (h) => lang === 'en' ? h : h === 'Original' ? 'عادي' : h === 'Hot' ? 'حار' : 'إكس حار';
+  const heroImg = siteSettings.heroImage || menuItems[0]?.image || '';
+  const offers = offerItems || [];
 
   return (
-    <div className="bg-[#050505] text-white overflow-hidden">
-      <section className="relative min-h-[580px] md:min-h-[calc(100vh-78px)] flex items-center overflow-hidden border-b border-[#8d1710] py-8 md:py-0" dir="ltr">
-        <div className="absolute inset-0 bg-[#050505]" />
-        <picture className="absolute inset-y-0 right-0 w-full md:w-[67%] opacity-30 md:opacity-100" aria-hidden="true">
-          {siteSettings.heroImage ? <source media="(max-width: 767px)" srcSet="/hero-mobile.jpg" /> : null}
-          <img src={siteSettings.heroImage || menuItems[0]?.image || ''} alt="" className="w-full h-full object-cover object-center" />
-        </picture>
-        <div className="absolute inset-y-0 right-0 w-full md:w-[72%] bg-gradient-to-r from-[#050505] via-[#050505]/95 md:to-transparent" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_72%_40%,rgba(255,65,10,.28),transparent_34%)]" />
-        <div className="absolute left-0 top-0 bottom-0 w-2 bg-[#e62c16]" />
-        <div className="absolute left-0 top-0 w-64 h-64 bg-[#e62c16]/20 blur-3xl" />
+    <div className="overflow-hidden">
+      {/* ===== HERO: نار داكنة في الوضع الداكن، أبيض نضيف في الوضع الفاتح ===== */}
+      <section className="relative overflow-hidden" style={isDark ? { background: '#0E0E0E' } : { background: 'var(--bb-bg)' }}>
+        {isDark && <div className="bb-hero-fire-bg absolute inset-0" aria-hidden="true" />}
+        {isDark && <div className="absolute inset-0 hidden md:block" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)' }} aria-hidden="true" />}
 
-        <div className="relative z-10 w-full max-w-[1500px] mx-auto px-6 md:px-12 flex items-center">
-          <div className="w-full md:w-[60%] py-4 md:py-20">
-            <div className="font-black italic uppercase tracking-[0.22em] text-[#ff4a22] text-xs md:text-base mb-2">BIGGER · JUICIER · HOTTER</div>
-            <div className="leading-[0.82] uppercase italic font-black tracking-[-0.05em] my-4 transform -rotate-6 origin-left">
-              <div className="text-[48px] sm:text-[72px] md:text-[98px] lg:text-[115px] text-white drop-shadow-[0_10px_20px_rgba(0,0,0,0.9)]">THE FIRE</div>
-              <div className="text-[48px] sm:text-[72px] md:text-[98px] lg:text-[115px] text-[#ef321b] mt-1 drop-shadow-[0_10px_20px_rgba(239,50,27,0.5)]">IS COMING</div>
-            </div>
-            <div className="mt-6 text-[#ef321b] italic font-black text-lg sm:text-2xl md:text-3xl tracking-wide drop-shadow-md" style={{ fontFamily: 'cursive' }}>Smash Burgers & Nashville Chicken</div>
-            <p className="mt-3 md:mt-5 text-white/90 text-sm sm:text-base md:text-xl font-bold max-w-md leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-              {lang === 'ar' ? 'مش مجرد برجر.. ده بحبح! 🔥' : "Not just a burger... This is Bahbah! 🔥"}
-            </p>
-            <button onClick={scrollToMenu} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="inline-flex items-center justify-center gap-5 mt-4 md:mt-7 bg-[#ed321c] hover:bg-[#ff4528] text-white px-8 md:px-10 py-3.5 md:py-4 font-black text-base md:text-lg transition-all duration-300 shadow-[0_12px_40px_rgba(237,50,28,.28)] cursor-pointer active:scale-[0.98]" style={{ clipPath: 'polygon(3% 0, 97% 0, 100% 18%, 98% 84%, 94% 100%, 4% 100%, 0 78%, 2% 14%)' }}>
-              {t.orderNow}<span className="text-xl leading-none">→</span>
+        <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-10 md:pt-16 pb-8 md:pb-14 grid md:grid-cols-2 gap-8 items-center">
+          <div dir="ltr">
+            <div className="font-black tracking-[0.3em] text-[#FF4500] text-xs md:text-sm">BIGGER · JUICIER · HOTTER</div>
+            <h1 className="bb-hero-title leading-[0.92] mt-3 origin-left" style={{ transform: 'rotate(-2deg)' }}>
+              <span className={`block text-[56px] sm:text-[76px] md:text-[92px] ${isDark ? 'text-white' : 'text-[#221410]'}`} style={{ textShadow: isDark ? '0 8px 24px rgba(0,0,0,0.9)' : 'none' }}>THE FIRE</span>
+              <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: isDark ? '0 8px 24px rgba(255,69,0,0.45)' : 'none' }}>IS COMING</span>
+            </h1>
+            <div className={`mt-5 font-black text-2xl md:text-3xl ${isDark ? 'text-white' : 'text-[#221410]'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>النار وصلت</div>
+            <p className={`mt-1 font-bold text-base md:text-lg ${isDark ? 'text-white/90' : 'text-[#7A6A5E]'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>مش مجرد برجر .. ده بحبح!</p>
+            <button onClick={scrollToMenu} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="mt-6 inline-flex items-center justify-center gap-3 bg-gradient-to-l from-[#FF4500] to-[#E03D00] hover:from-[#ff5a1f] hover:to-[#E03D00] text-white px-8 py-3.5 rounded-full font-black text-lg transition shadow-[0_12px_30px_rgba(255,69,0,0.45)] cursor-pointer active:scale-[0.98]">
+              {lang === 'en' ? 'Order your food now' : 'اطلب اكلتك دلوقتي'}<span className="text-xl leading-none">→</span>
             </button>
+            <div className="mt-6 flex items-center gap-2 flex-wrap" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+              <span className={`text-xs font-bold ${isDark ? 'text-white/70' : 'text-[#7A6A5E]'}`}>{lang === 'en' ? 'Heat:' : 'الحرارة:'}</span>
+              {heats.map(h => (
+                <button key={h} onClick={() => setHomeHeat(h)} className={`px-4 py-2 rounded-full text-sm font-black border transition active:scale-95 ${homeHeat === h ? 'bg-[#FF4500] border-[#FF4500] text-white shadow-lg shadow-orange-500/30' : isDark ? 'bg-white/10 border-white/25 text-white/85 hover:border-white/60' : 'bg-[var(--bb-surface)] border-[var(--bb-border)] text-[var(--bb-muted)] hover:border-[var(--bb-accent)]'}`}>{heatLabel(h)}</button>
+              ))}
+            </div>
+            {minPrice > 0 && isDark && (
+              <div className="mt-4 inline-flex items-center gap-2 bg-white text-[#221410] font-black px-4 py-2 rounded-full text-sm shadow-lg">{lang === 'en' ? `Starts from ${minPrice} EGP` : `يبدأ من ${minPrice} ج`}</div>
+            )}
+            <div className="mt-8 flex items-center gap-4">
+              <button onClick={scrollToMenu} className={`flex items-center gap-2 text-xs font-bold transition ${isDark ? 'text-white/70 hover:text-white' : 'text-[#7A6A5E] hover:text-[#221410]'}`}>
+                <span className={`w-6 h-10 border-2 rounded-full flex justify-center pt-1.5 ${isDark ? 'border-white/50' : 'border-black/30'}`}><span className={`w-1 h-2 rounded-full animate-bounce ${isDark ? 'bg-white/80' : 'bg-black/50'}`} /></span>
+                {lang === 'en' ? 'Scroll Down' : 'انزل تحت'}
+              </button>
+              <div className="flex items-center gap-1.5" aria-hidden="true">
+                <span className="w-6 h-2 rounded-full bg-[#FF4500]" />
+                <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-white/40' : 'bg-black/20'}`} />
+                <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-white/40' : 'bg-black/20'}`} />
+              </div>
+            </div>
           </div>
+          {!isDark && (
+            <div className="relative">
+              <div className="rounded-[2rem] overflow-hidden shadow-2xl border border-[var(--bb-border)] aspect-[4/3] bg-[var(--bb-surface2)]">
+                {heroImg ? <img src={heroImg} alt="Bahbah Burger" className="w-full h-full object-cover" /> : null}
+              </div>
+              {minPrice > 0 && (
+                <div className="absolute -bottom-3 start-5 bg-[#FF4500] text-white font-black px-5 py-2.5 rounded-full text-base shadow-xl rotate-[-2deg]">{lang === 'en' ? `Starts from ${minPrice} EGP` : `يبدأ من ${minPrice} ج`}</div>
+              )}
+            </div>
+          )}
         </div>
+        {isDark && (
+          <div className="bb-hero-fire-img relative h-[240px]" aria-hidden="true">
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, #0E0E0E 0%, transparent 45%), linear-gradient(to right, rgba(14,14,14,0.85) 0%, transparent 45%)' }} />
+          </div>
+        )}
       </section>
 
-      <div className="relative border-y border-[#8c2118] bg-[#0a0909] h-16 overflow-hidden flex items-center">
-        <div className="whitespace-nowrap flex items-center gap-12 md:gap-20 text-[#ef321b] italic font-black text-xl md:text-2xl animate-[bahbah-marquee_22s_linear_infinite]">
+      {/* ===== الشريط الأحمر: BIGGER · JUICIER · HOTTER ===== */}
+      <div className="relative bg-gradient-to-l from-[#E03D00] via-[#FF4500] to-[#E03D00] overflow-hidden flex items-center h-14">
+        <div className="whitespace-nowrap flex items-center gap-10 text-white italic font-black text-xl md:text-2xl animate-[bahbah-marquee_22s_linear_infinite]">
           {Array.from({ length: 4 }).map((_, i) => (
             <React.Fragment key={i}>
-              <span>BAHBAH</span><span>♛</span><span>BIGGER</span><span>•</span><span>JUICIER</span><span>•</span><span>HOTTER</span><span>♛</span>
+              {siteSettings.logoImage ? <img src={siteSettings.logoImage} alt="" className="h-8 w-auto object-contain" /> : <span>BAHBAH</span>}
+              <span>♛</span><span>BIGGER</span><span>·</span><span>JUICIER</span><span>·</span><span>HOTTER</span><span>♛</span>
             </React.Fragment>
           ))}
         </div>
@@ -415,166 +567,128 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
 
       <div ref={menuRef} className="scroll-mt-[78px]"></div>
 
-      <section className="relative max-w-[1500px] mx-auto px-5 md:px-10 py-16 md:py-20">
-        <div className="absolute left-0 top-10 w-40 h-80 bg-[#ef321b]/10 blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col gap-10">
-          <div className="flex flex-col md:flex-row justify-between items-end gap-6 border-b border-[#ef321b]/20 pb-8">
+      {/* ===== العروض (بس لو فيه أصناف بخصم حقيقي) ===== */}
+      {offers.length > 0 && (
+        <section className="max-w-[1200px] mx-auto px-5 md:px-8 pt-12 md:pt-16">
+          <div className="flex items-end justify-between gap-4 mb-5">
             <div>
-              <div className="text-[#ef321b] italic font-black text-3xl md:text-4xl">OUR</div>
-              <div className="text-white uppercase italic font-black leading-[.82] text-6xl md:text-7xl">MENU</div>
-              <div className="mt-5 text-xl font-black">قائمة العظمة</div>
-              <p className="mt-4 text-white/55 text-sm leading-7">من البرجر الكلاسيك لحد التركيبات الخاصة.. كل لقمة في بحبح ليها حكاية.</p>
+              <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'HOT DEALS' : 'عروض نار'}</div>
+              <h2 className="text-3xl md:text-4xl font-black text-[var(--bb-text)]">{lang === 'en' ? 'Offers' : 'العروض'}</h2>
             </div>
-            {siteSettings.promoBannerImage && (
-              <div className="relative w-full md:w-80 h-32 rounded-2xl overflow-hidden border border-[#ef321b]/35 shadow-lg">
-                <img src={siteSettings.promoBannerImage} alt="Bahbah Offer" className="absolute inset-0 w-full h-full object-cover" />
-              </div>
-            )}
+            <Link to="/offers" className="text-[var(--bb-accent)] font-black text-sm whitespace-nowrap">{lang === 'en' ? 'See all →' : 'شوف الكل ←'}</Link>
           </div>
-
-          <div className="w-full">
-            <div className="flex gap-2 overflow-x-auto pb-5 mb-4 scrollbar-none pe-10" style={{ maskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)', WebkitMaskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)' }}>
-              {categories.filter(cat => (cat.name || '').trim()).map((cat) => (
-                <button key={cat._id} onClick={() => setSelectedHomeCat(cat.name)} className={`shrink-0 px-7 py-3 font-bold border transition-all active:scale-[0.97] ${selectedHomeCat === cat.name ? 'bg-[#ef321b] text-white border-[#ef321b]' : 'bg-[#111] text-white/60 border-white/5 hover:border-white/20'}`} style={selectedHomeCat === cat.name ? { clipPath: 'polygon(4% 0,96% 0,100% 22%,97% 90%,91% 100%,5% 97%,0 80%,2% 12%)' } : {}}>
-                  {catNameAr(cat, lang)}
-                </button>
-              ))}
-            </div>
-            <div className="anim-menu-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-              {filteredHomeItems.length > 0 ? filteredHomeItems.map((item) => {
-                const basePrice = item.price > 0 ? item.price : (item.modifierGroups?.[1]?.options?.[0]?.price || 0);
-                const price = getDiscountedPrice(basePrice, item.discount);
-                const soldOut = item.available === false;
-                return (
-                  <article key={item._id} className={`anim-rise hover:-translate-y-1 bg-[#0d0d0d] border border-white/10 hover:border-[#ef321b]/80 transition group flex flex-col overflow-hidden ${soldOut ? 'opacity-60' : ''}`}>
-                    <button onClick={() => handleOpenItemDetails(item)} disabled={soldOut} className={`w-full text-left flex flex-col h-full ${soldOut ? 'cursor-not-allowed' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-                      <div className="relative h-32 sm:h-52 overflow-hidden bg-black shrink-0 w-full">
-                        {soldOut && <span className="absolute top-2 right-2 z-20 bg-red-600 px-2 py-0.5 text-[10px] sm:text-xs font-black">⛔ غير متاح</span>}
-                        {item.discount > 0 && <span className="absolute top-2 left-2 z-10 bg-[#ef321b] px-3 py-1.5 text-xs sm:text-sm md:text-base font-black shadow-lg rounded-sm">خصم {item.discount}%</span>}
-                        <img src={item.image} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${soldOut ? 'grayscale' : ''}`} />
-                      </div>
-                      <div className="p-3 sm:p-5 flex flex-col flex-1 justify-between w-full">
-                        <div>
-                          <h3 className="text-sm sm:text-xl font-black italic uppercase truncate">{itemNameAr(item, lang)}</h3>
-                          <ItemDesc text={itemDescAr(item, lang)} lang={lang} />
-                        </div>
-                        <div className="flex items-center justify-between mt-3 sm:mt-6">
-                          <div className="text-[#ef321b] text-sm sm:text-xl font-black" dir="ltr">
-                            {item.discount > 0 && basePrice > 0 ? (
-                              <div className="flex items-center gap-2 sm:gap-3">
-                                <span>{price} ج.م</span>
-                                <span className="text-xs sm:text-base text-zinc-500 line-through">{basePrice} ج.م</span>
-                              </div>
-                            ) : `${basePrice} ج.م`}
-                          </div>
-                          <CardQty item={item} cart={cart} setCart={setCart} soldOut={soldOut} />
-                        </div>
-                      </div>
-                    </button>
-                  </article>
-                );
-              }) : (
-                <div className="col-span-full py-10 text-center text-white/40 font-bold border border-white/5 bg-[#111]">لا توجد أصناف في هذا القسم حالياً.</div>
-              )}
-            </div>
-
-            <div className="mt-8 text-center lg:text-left">
-              <Link to="/menu" className="inline-block border border-[#ef321b] text-white px-8 py-3 font-black hover:bg-[#ef321b] transition active:scale-[0.98]">{t.seeMore}</Link>
-            </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {offers.slice(0, 4).map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
           </div>
+        </section>
+      )}
+
+      {/* ===== الأكثر طلباً ===== */}
+      <section className="max-w-[1200px] mx-auto px-5 md:px-8 pt-12 md:pt-16">
+        <div className="flex items-end justify-between gap-4 mb-5">
+          <div>
+            <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'MOST LOVED' : 'الأكثر طلباً'}</div>
+            <h2 className="text-3xl md:text-4xl font-black text-[var(--bb-text)]">{lang === 'en' ? 'Most ordered' : 'الأكثر طلباً'}</h2>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+          {bestItems.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
         </div>
       </section>
 
-      <style>{`@keyframes bahbah-marquee { from { transform: translateX(0); } to { transform: translateX(-25%); } }`}</style>
+      {/* ===== معاينة المنيو ===== */}
+      <section className="relative max-w-[1200px] mx-auto px-5 md:px-8 py-12 md:py-16">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-[var(--bb-border)] pb-8">
+          <div>
+            <div className="text-[var(--bb-accent)] italic font-black text-3xl md:text-4xl">OUR</div>
+            <div className="text-[var(--bb-text)] uppercase italic font-black leading-[.82] text-6xl md:text-7xl">MENU</div>
+            <div className="mt-5 text-xl font-black text-[var(--bb-text)]">قائمة العظمة</div>
+            <p className="mt-4 text-[var(--bb-muted)] text-sm leading-7">من البرجر الكلاسيك لحد التركيبات الخاصة.. كل لقمة في بحبح ليها حكاية.</p>
+          </div>
+          {siteSettings.promoBannerImage && (
+            <div className="relative w-full md:w-80 h-32 rounded-2xl overflow-hidden border border-[var(--bb-border)] shadow-lg">
+              <img src={siteSettings.promoBannerImage} alt="Bahbah Offer" className="absolute inset-0 w-full h-full object-cover" />
+            </div>
+          )}
+        </div>
+
+        <div className="w-full mt-8">
+          <div className="flex gap-2 overflow-x-auto pb-5 mb-4 scrollbar-none">
+            {categories.filter(cat => (cat.name || '').trim()).map((cat) => (
+              <button key={cat._id} onClick={() => setSelectedHomeCat(cat.name)} className={`shrink-0 px-6 py-2.5 rounded-full font-bold border transition-all active:scale-[0.97] ${selectedHomeCat === cat.name ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-surface)] text-[var(--bb-muted)] border-[var(--bb-border)] hover:border-[var(--bb-accent)]'}`}>
+                {catNameAr(cat, lang)}
+              </button>
+            ))}
+          </div>
+          <div className="anim-menu-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {filteredHomeItems.length > 0 ? filteredHomeItems.map((item) => (
+              <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />
+            )) : (
+              <div className="col-span-full py-10 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] bg-[var(--bb-surface)] rounded-2xl">لا توجد أصناف في هذا القسم حالياً.</div>
+            )}
+          </div>
+
+          <div className="mt-8 text-center lg:text-left">
+            <Link to="/menu" className="inline-block border-2 border-[var(--bb-accent)] text-[var(--bb-accent)] px-8 py-3 rounded-full font-black hover:bg-[var(--bb-accent)] hover:text-white transition active:scale-[0.98]">{t.seeMore}</Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
 
 // ================= 2. صفحة المنيو =================
-const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, setCart }) => {
+const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, setCart, storeStatus }) => {
   const t = translations[lang];
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [q, setQ] = useState('');
 
-  useEffect(() => {
-    if (categories.length > 0 && !selectedCategory) {
-      const smashCat = categories.find(c => c.name.toLowerCase().includes('smash') || c.name.includes('سماش'));
-      setSelectedCategory(smashCat ? smashCat.name : categories[0].name);
-    }
-  }, [categories, selectedCategory]);
+  const closeParts = String(storeStatus?.closeTime || '03:00').split(':');
+  const closeH = Number(closeParts[0]) || 3;
+  const closeM = String(closeParts[1] || '00').padStart(2, '0');
+  const closeAr = storeStatus?.closeTime ? fmtTime(storeStatus.closeTime) : '3 الفجر';
+  const closeEn = `${closeH % 12 || 12}:${closeM} ${closeH >= 12 ? 'PM' : 'AM'}`;
+  const closeLabel = lang === 'en' ? closeEn : closeAr;
 
-  const categoriesToShow = categories.filter(cat => cat.name === selectedCategory);
+  const query = q.trim().toLowerCase();
+  const filtered = menuItems.filter(item => {
+    if (selectedCategory && item.category !== selectedCategory) return false;
+    if (!query) return true;
+    const hay = `${itemNameAr(item, lang)} ${item.name || ''} ${itemDescAr(item, lang)} ${item.description || ''}`.toLowerCase();
+    return hay.includes(query);
+  }).sort((a, b) => (a.order || 0) - (b.order || 0));
 
   return (
-    <section className="bg-[#050505] text-white min-h-screen overflow-hidden">
-      <div className="max-w-[1500px] mx-auto px-5 md:px-10 pt-14 pb-24">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 border-b border-white/10 pb-8">
-          <div>
-            <div className="text-[#ef321b] italic font-black text-3xl">OUR</div>
-            <h1 className="text-6xl md:text-8xl uppercase italic font-black leading-[.8]">MENU</h1>
-            <p className="mt-5 text-white/50"> اختارعلي  مزاجك وخلي الباقي على بحبح.</p>
-          </div>
+    <section className="min-h-screen overflow-hidden">
+      <div className="bg-[#FF4500] text-white overflow-hidden">
+        <div className="whitespace-nowrap flex items-center justify-center gap-4 md:gap-6 py-2.5 px-4 font-black text-xs sm:text-sm md:text-base tracking-wide overflow-x-auto scrollbar-none">
+          <span>{lang === 'en' ? `OPEN TILL ${closeLabel}` : `مفتوح لحد ${closeLabel}`}</span><span>•</span>
+          <span>{lang === 'en' ? `${menuItems.length} ITEMS` : `${menuItems.length} صنف`}</span><span>•</span>
+          <span>{lang === 'en' ? 'ORDER NOW' : 'اطلب دلوقتي'}</span>
+        </div>
+      </div>
+
+      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-8 md:pt-12 pb-28">
+        <h1 className="text-5xl md:text-6xl font-black text-[var(--bb-text)]">{lang === 'en' ? 'Menu' : 'المنيو'}</h1>
+        <p className="mt-2 text-[var(--bb-muted)] font-bold">{categories.length} {lang === 'en' ? 'categories' : 'أقسام'} • {menuItems.length} {lang === 'en' ? 'items' : 'صنف'}</p>
+
+        <div className="mt-6 relative">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={lang === 'en' ? 'Search the menu...' : 'دوّر على صنف...'} className="w-full bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-2xl py-3.5 ps-11 pe-4 text-[var(--bb-text)] font-bold placeholder:text-[var(--bb-muted)] focus:outline-none focus:border-[var(--bb-accent)]" />
+          <span className="absolute top-1/2 -translate-y-1/2 start-4 text-lg" aria-hidden="true">🔍</span>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto py-7 scrollbar-none border-b border-white/5 pe-10" style={{ maskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)', WebkitMaskImage: lang === 'ar' ? 'linear-gradient(to right, transparent, black 48px)' : 'linear-gradient(to left, transparent, black 48px)' }}>
+        <div className="flex gap-2 overflow-x-auto py-5 scrollbar-none">
+          <button onClick={() => setSelectedCategory('')} className={`shrink-0 px-6 py-2.5 rounded-full font-bold border transition-all active:scale-[0.97] ${selectedCategory === '' ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-surface)] text-[var(--bb-muted)] border-[var(--bb-border)] hover:border-[var(--bb-accent)]'}`}>{lang === 'en' ? 'All' : 'الكل'}</button>
           {categories.filter(cat => (cat.name || '').trim()).map(cat => (
-            <button key={cat._id} onClick={() => setSelectedCategory(cat.name)} className={`shrink-0 px-8 py-3 font-black transition-all active:scale-[0.97] ${selectedCategory === cat.name ? 'bg-[#ef321b] text-white' : 'bg-[#111] text-white/55 border border-white/10 hover:border-white/30'}`} style={selectedCategory === cat.name ? { clipPath: 'polygon(4% 0,96% 0,100% 22%,97% 90%,91% 100%,5% 97%,0 80%,2% 12%)' } : {}}>{catNameAr(cat, lang)}</button>
+            <button key={cat._id} onClick={() => setSelectedCategory(cat.name)} className={`shrink-0 px-6 py-2.5 rounded-full font-bold border transition-all active:scale-[0.97] ${selectedCategory === cat.name ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-surface)] text-[var(--bb-muted)] border-[var(--bb-border)] hover:border-[var(--bb-accent)]'}`}>{catNameAr(cat, lang)}</button>
           ))}
         </div>
 
-        {categoriesToShow.length === 0 ? (
-          <div className="py-28 text-center text-white/40">لا توجد أقسام مضافة بعد.</div>
+        {filtered.length === 0 ? (
+          <div className="py-20 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] rounded-2xl bg-[var(--bb-surface)]">{lang === 'en' ? 'No items match your search.' : 'مفيش صنف بالاسم ده.'}</div>
         ) : (
-          <div className="space-y-20 pt-10">
-            {categoriesToShow.map(cat => {
-              const catItems = menuItems.filter(item => item.category === cat.name).sort((a, b) => (a.order || 0) - (b.order || 0));
-              if (!catItems.length) return <div className="text-center text-white/40 py-10" key={cat._id}>لا توجد أصناف في {catNameAr(cat, lang)}</div>;
-              return (
-                <div key={cat._id}>
-                  <div className="flex items-center gap-5 mb-7">
-                    <h2 className="text-4xl md:text-5xl font-black italic uppercase">{catNameAr(cat, lang)}</h2>
-                    <div className="h-px flex-1 bg-gradient-to-r from-[#ef321b]/60 to-transparent" />
-                  </div>
-                  <div className="anim-menu-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                    {catItems.map(item => {
-                      const basePrice = item.price > 0 ? item.price : (item.modifierGroups?.[1]?.options?.[0]?.price || 0);
-                      const price = getDiscountedPrice(basePrice, item.discount);
-                      const soldOut = item.available === false;
-                      return (
-                        <article key={item._id} className={`anim-rise hover:-translate-y-1 bg-[#0d0d0d] border border-white/10 hover:border-[#ef321b] transition flex flex-col overflow-hidden group ${soldOut ? 'opacity-60' : ''}`}>
-                          <button onClick={() => handleOpenItemDetails(item)} disabled={soldOut} className={`w-full text-left flex flex-col h-full ${soldOut ? 'cursor-not-allowed' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-                            <div className="relative h-32 sm:h-56 bg-black overflow-hidden shrink-0 w-full">
-                              {soldOut && <span className="absolute top-2 right-2 z-20 bg-red-600 px-2 py-0.5 text-[10px] sm:text-xs font-black">⛔ غير متاح</span>}
-                              {item.discount > 0 && <span className="absolute top-2 left-2 z-10 bg-[#ef321b] px-3 py-1.5 text-xs sm:text-sm md:text-base font-black shadow-lg rounded-sm">خصم {item.discount}%</span>}
-                              <img src={item.image || "/item-placeholder.jpg"} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${soldOut ? 'grayscale' : ''}`} />
-                            </div>
-                            <div className="p-3 sm:p-5 flex flex-col flex-1 justify-between w-full">
-                              <div>
-                                <h3 className="text-sm sm:text-xl font-black italic uppercase truncate">{itemNameAr(item, lang)}</h3>
-                                <ItemDesc text={itemDescAr(item, lang)} lang={lang} />
-                              </div>
-                              <div className="flex items-center justify-between mt-3 sm:mt-6">
-                                <div className="flex items-center gap-2 sm:gap-3" dir="ltr">
-                                  <span className="text-[#ef321b] text-sm sm:text-xl font-black whitespace-nowrap">
-                                    {item.discount > 0 && basePrice > 0 ? price : basePrice} ج.م
-                                  </span>
-                                  {item.discount > 0 && basePrice > 0 && (
-                                    <span className="text-xs sm:text-base text-zinc-500 line-through whitespace-nowrap">
-                                      {basePrice} ج.م
-                                    </span>
-                                  )}
-                                </div>
-                                <CardQty item={item} cart={cart} setCart={setCart} soldOut={soldOut} />
-                              </div>
-                            </div>
-                          </button>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+          <div className="grid md:grid-cols-2 gap-3 sm:gap-4">
+            {filtered.map(item => <ItemRow key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
           </div>
         )}
       </div>
@@ -943,13 +1057,13 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
 
   if (placedOrderId) {
     return (
-      <section className="px-6 py-12 max-w-4xl mx-auto min-h-[60vh] bg-[#050304] text-white flex flex-col items-center justify-center">
-        <div className="anim-sheet-in bg-[#100609] border border-[#25D366] rounded-[2.5rem] p-12 text-center shadow-[0_0_35px_rgba(37,211,102,0.2)] w-full">
+      <section className="px-6 py-12 max-w-4xl mx-auto min-h-[60vh] bg-[var(--bb-bg)] text-[var(--bb-text)] flex flex-col items-center justify-center">
+        <div className="anim-sheet-in bg-[var(--bb-surface)] border border-[#25D366] rounded-[2.5rem] p-12 text-center shadow-[0_0_35px_rgba(37,211,102,0.2)] w-full">
           <div className="text-7xl mb-4">✅</div><h2 className="text-3xl font-black text-[#25D366] mb-4">تم إرسال طلبك بنجاح!</h2>
-          <div className="bg-[#050304] border-2 border-[#FFB800] text-[#FFB800] text-4xl font-black py-4 px-8 rounded-2xl inline-block mb-8">{placedOrderId}</div>
-          <p className="text-sm text-zinc-400 mb-4">تم تحويلك للواتساب لإرسال الطلب للمطعم.</p>
+          <div className="bg-[var(--bb-bg)] border-2 border-[var(--bb-accent)] text-[var(--bb-accent)] text-4xl font-black py-4 px-8 rounded-2xl inline-block mb-8">{placedOrderId}</div>
+          <p className="text-sm text-[var(--bb-muted)] mb-4">تم تحويلك للواتساب لإرسال الطلب للمطعم.</p>
           {pinSavedMsg && <p className="text-sm text-green-400 font-bold mb-4">✅ بياناتك وطلباتك اتحفظت — المرة الجاية ادخل من صفحة «طلباتي» برقمك والرقم السري وهتلاقي كل حاجة جاهزة.</p>}
-          {pinSavedMsg && <Link to="/my-orders" className="inline-block text-[#FFB800] underline hover:text-white text-sm font-bold mb-8">📋 روح لصفحة طلباتي</Link>}
+          {pinSavedMsg && <Link to="/my-orders" className="inline-block text-[var(--bb-accent)] underline hover:text-[var(--bb-text)] text-sm font-bold mb-8">📋 روح لصفحة طلباتي</Link>}
           <button onClick={() => setPlacedOrderId(null)} className="text-white bg-[#FF4500] px-8 py-4 rounded-2xl font-bold transition active:scale-[0.98]">رجوع للسلة</button>
         </div>
       </section>
@@ -957,31 +1071,36 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   }
 
   return (
-    <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[#050304] text-white">
-      <h2 className="text-3xl font-black text-[#FFB800] mb-8 border-b border-[#1A0B0E] pb-4">{t.cart}</h2>
+    <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
+      <h2 className="text-3xl font-black text-[var(--bb-accent)] mb-8 border-b border-[var(--bb-border)] pb-4">{t.cart}</h2>
       {reorderNotice && <div className="bg-amber-500/10 border border-amber-500/50 text-amber-300 rounded-2xl p-4 text-sm font-bold mb-6 flex items-start justify-between gap-3"><span>{reorderNotice}</span><button type="button" onClick={() => setReorderNotice('')} className="text-amber-300 underline shrink-0">✕</button></div>}
       {cart.length === 0 ? (
-        <div className="border border-[#1F0A0E] bg-[#100609] rounded-[2.5rem] p-10 sm:p-16 text-center">
+        <div className="border border-[var(--bb-border)] bg-[var(--bb-surface)] rounded-[2.5rem] p-10 sm:p-16 text-center">
           <div className="text-6xl mb-4">🛒</div>
-          <h2 className="text-2xl font-bold text-zinc-400 mb-6">{t.emptyCart}</h2>
+          <h2 className="text-2xl font-bold text-[var(--bb-muted)] mb-6">{t.emptyCart}</h2>
           <Link to="/menu" className="inline-block bg-[#FF4500] hover:bg-[#E03D00] text-white font-black text-lg px-10 py-4 rounded-2xl transition active:scale-[0.98] shadow-lg shadow-orange-500/30">{t.orderNow}</Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="bg-[#100609] rounded-[2.5rem] p-8 border border-[#1F0A0E]">
-            <h3 className="text-xl font-bold text-[#FFB800] mb-6">محتويات السلة</h3>
+          <div className="bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)]">
+            <div className="text-center border-b border-dashed border-[var(--bb-border)] pb-4 mb-6">
+              <div className="text-2xl font-black italic text-[var(--bb-accent)]">BAHBAH BURGER</div>
+              <div className="text-xs font-bold text-[var(--bb-muted)] mt-1">{lang === 'en' ? 'Al Jawhara Mall, El Shorouk City' : 'مول الجوهرة، مدينة الشروق'}</div>
+              <div className="text-xs font-bold text-[var(--bb-muted)] mt-1">🧾 {lang === 'en' ? 'Your receipt' : 'فاتورتك'}</div>
+            </div>
+            <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-6">{lang === 'en' ? 'Your cart' : 'محتويات السلة'} ({cart.length})</h3>
             <div className="space-y-4 max-h-[320px] overflow-y-auto pr-2">
               {groupedCart.map((g) => {
                 const item = g.item;
                 return (
-                  <div key={g.key} className="flex justify-between items-start border-b border-[#1F0A0E] pb-4">
+                  <div key={g.key} className="flex justify-between items-start border-b border-[var(--bb-border)] pb-4">
                     <div className="flex-1">
-                      <h4 className="text-base font-bold text-white">{g.qty > 1 && <span className="text-[#FF4500] font-black ml-1">{g.qty}×</span>} {itemNameAr(item, lang)}</h4>
-                      {item.modifiersInfo && item.modifiersInfo.map((mod, idx) => (<p key={idx} className="text-xs text-zinc-400">- {localizeModifierOption(mod, lang)}</p>))}
-                      {item.notes && <p className="text-xs text-[#FFB800] mt-1">📝 {item.notes}</p>}
-                      <input key={g.key + ':notes'} defaultValue={item.notes || ''} onBlur={(e) => { const v = e.target.value.slice(0, 300); if (v !== (item.notes || '')) setCart(prev => prev.map(ci => g.ids.includes(ci.cartId) ? { ...ci, notes: v } : ci)); }} placeholder="ملاحظات للصنف (مثال: من غير بصل)" className="w-full mt-1 bg-[#050304] border border-[#1F0A0E] rounded-lg px-2 py-1.5 text-white text-xs" />
-                      <p className="text-[#FFB800] font-bold text-sm mt-1">
-                        {item.price * g.qty} ج{g.qty > 1 && <span className="text-zinc-500 font-normal text-xs"> ({item.price} ج للواحد)</span>}
+                      <h4 className="text-base font-bold text-[var(--bb-text)]">{g.qty > 1 && <span className="text-[#FF4500] font-black ml-1">{g.qty}×</span>} {itemNameAr(item, lang)}</h4>
+                      {item.modifiersInfo && item.modifiersInfo.map((mod, idx) => (<p key={idx} className="text-xs text-[var(--bb-muted)]">- {localizeModifierOption(mod, lang)}</p>))}
+                      {item.notes && <p className="text-xs text-[var(--bb-accent)] mt-1">📝 {item.notes}</p>}
+                      <input key={g.key + ':notes'} defaultValue={item.notes || ''} onBlur={(e) => { const v = e.target.value.slice(0, 300); if (v !== (item.notes || '')) setCart(prev => prev.map(ci => g.ids.includes(ci.cartId) ? { ...ci, notes: v } : ci)); }} placeholder="ملاحظات للصنف (مثال: من غير بصل)" className="w-full mt-1 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-lg px-2 py-1.5 text-[var(--bb-text)] text-xs" />
+                      <p className="text-[var(--bb-accent)] font-bold text-sm mt-1">
+                        {item.price * g.qty} ج{g.qty > 1 && <span className="text-[var(--bb-muted)] font-normal text-xs"> ({item.price} ج للواحد)</span>}
                       </p>
                       <div className="inline-flex items-center border border-[#FF4500]/60 mt-2 rounded-lg overflow-hidden">
                         <button type="button" onClick={() => removeOne(g)} className="w-8 h-8 text-lg font-black hover:bg-[#FF4500] transition active:scale-90">−</button>
@@ -995,41 +1114,41 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
               })}
             </div>
             {suggestions.length > 0 && (
-              <div className="mt-6 pt-4 border-t border-[#1F0A0E]">
-                <h4 className="text-base font-bold text-[#FFB800] mb-3">كمّل طلبك؟ 🥤</h4>
+              <div className="mt-6 pt-4 border-t border-[var(--bb-border)]">
+                <h4 className="text-base font-bold text-[var(--bb-accent)] mb-3">كمّل طلبك؟ 🥤</h4>
                 <div className="space-y-2">
                   {suggestions.map((sug) => (
-                    <div key={sug._id} className="flex items-center justify-between gap-2 bg-[#050304] border border-[#1F0A0E] rounded-2xl px-3 py-2">
-                      <div><p className="text-sm font-bold text-white">{itemNameAr(sug, lang)}</p><p className="text-xs text-[#FFB800] font-bold">{getDiscountedPrice(sug.price, sug.discount)} ج.م</p></div>
+                    <div key={sug._id} className="flex items-center justify-between gap-2 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl px-3 py-2">
+                      <div><p className="text-sm font-bold text-[var(--bb-text)]">{itemNameAr(sug, lang)}</p><p className="text-xs text-[var(--bb-accent)] font-bold">{getDiscountedPrice(sug.price, sug.discount)} ج.م</p></div>
                       <button type="button" onClick={() => addSuggestion(sug)} className="bg-[#FF4500] text-white text-xs font-black px-3 py-2 rounded-xl shrink-0">➕ ضيف</button>
                     </div>
                   ))}
                 </div>
               </div>
             )}
-            <div className="mt-6 pt-4 border-t border-[#1F0A0E] space-y-2 text-sm text-zinc-300">
-              <div className="flex justify-between"><span>سعر الأصناف:</span><span className="font-bold text-white">{itemsTotal} ج.م</span></div>
-              {orderType === 'delivery' && <div className="flex justify-between"><span>سعر التوصيل:</span><span className="font-bold text-[#FFB800]">{deliveryFee} ج.م</span></div>}
+            <div className="mt-6 pt-4 border-t border-[var(--bb-border)] space-y-2 text-sm text-[var(--bb-muted)]">
+              <div className="flex justify-between"><span>سعر الأصناف:</span><span className="font-bold text-[var(--bb-text)]">{itemsTotal} ج.م</span></div>
+              {orderType === 'delivery' && <div className="flex justify-between"><span>سعر التوصيل:</span><span className="font-bold text-[var(--bb-accent)]">{deliveryFee} ج.م</span></div>}
               {orderType === 'delivery' && deliveryEta && <div className="flex justify-between"><span>⏱️ وقت التوصيل المتوقع:</span><span className="font-bold text-green-400">{deliveryEta.low === deliveryEta.high ? `${deliveryEta.low} دقيقة` : `${deliveryEta.low}–${deliveryEta.high} دقيقة`}</span></div>}
-              {orderType === 'delivery' && !selectedZone && <p className="text-[11px] text-zinc-500">الوقت التقريبي حسب المنطقة — هيتحدد لما تختار منطقتك.</p>}
+              {orderType === 'delivery' && !selectedZone && <p className="text-[11px] text-[var(--bb-muted)]">الوقت التقريبي حسب المنطقة — هيتحدد لما تختار منطقتك.</p>}
             </div>
-            <div className="pt-3 mt-2 border-t border-[#1F0A0E] space-y-2">
+            <div className="pt-3 mt-2 border-t border-[var(--bb-border)] space-y-2">
               {promoApplied ? (
-                <div className="flex justify-between items-center"><span className="text-green-400 font-bold text-sm">🏷️ كود {promoApplied.code}: -{promoDiscount} ج.م</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-zinc-400 underline">إلغاء الكود</button></div>
+                <div className="flex justify-between items-center"><span className="text-green-400 font-bold text-sm">🏷️ كود {promoApplied.code}: -{promoDiscount} ج.م</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-[var(--bb-muted)] underline">إلغاء الكود</button></div>
               ) : (
                 <div>
                   <div className="flex gap-2">
-                    <input value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} placeholder="عندك كود خصم؟" className="flex-1 bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" />
-                    <button type="button" onClick={applyPromo} disabled={promoBusy || loyaltyBlocks > 0} className="bg-[#FFB800] text-black px-4 rounded-xl text-sm font-black disabled:opacity-50">تطبيق</button>
+                    <input value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} placeholder="عندك كود خصم؟" className="flex-1 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2 text-[var(--bb-text)] text-sm" dir="ltr" />
+                    <button type="button" onClick={applyPromo} disabled={promoBusy || loyaltyBlocks > 0} className="bg-[var(--bb-accent)] text-black px-4 rounded-xl text-sm font-black disabled:opacity-50">تطبيق</button>
                   </div>
                   {promoMsg && <p className="text-[11px] mt-1 text-amber-300">{promoMsg}</p>}
                 </div>
               )}
               {isLoggedInCustomer && loyaltyBalance >= 100 && !promoApplied && (
                 <div>
-                  <p className="text-xs text-[#FFB800] font-bold">⭐ عندك {loyaltyBalance} نقطة (كل 100 نقطة = خصم 10 ج)</p>
+                  <p className="text-xs text-[var(--bb-accent)] font-bold">⭐ عندك {loyaltyBalance} نقطة (كل 100 نقطة = خصم 10 ج)</p>
                   <div className="flex gap-2 items-center mt-1">
-                    <select value={loyaltyBlocks} onChange={(e) => setLoyaltyBlocks(Number(e.target.value))} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">
+                    <select value={loyaltyBlocks} onChange={(e) => setLoyaltyBlocks(Number(e.target.value))} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2 text-[var(--bb-text)] text-sm">
                       <option value={0}>من غير استبدال نقاط</option>
                       {Array.from({ length: maxLoyaltyBlocks }, (_, i) => i + 1).map(n => (<option key={n} value={n}>استبدل {n * 100} نقطة = خصم {n * 10} ج.م</option>))}
                     </select>
@@ -1037,77 +1156,77 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                   {loyaltyDiscount > 0 && <p className="text-xs text-green-400 font-bold mt-1">خصم النقاط: -{loyaltyDiscount} ج.م</p>}
                 </div>
               )}
-              {isLoggedInCustomer && loyaltyBalance > 0 && loyaltyBalance < 100 && <p className="text-[11px] text-zinc-500">⭐ عندك {loyaltyBalance} نقطة — لما توصل 100 نقطة تقدر تستبدلهم بخصم 10 ج.</p>}
+              {isLoggedInCustomer && loyaltyBalance > 0 && loyaltyBalance < 100 && <p className="text-[11px] text-[var(--bb-muted)]">⭐ عندك {loyaltyBalance} نقطة — لما توصل 100 نقطة تقدر تستبدلهم بخصم 10 ج.</p>}
             </div>
             {orderDiscount > 0 && <div className="flex justify-between"><span>الخصم:</span><span className="font-bold text-green-400">-{orderDiscount} ج.م</span></div>}
-            <div className="mt-4 pt-4 border-t-2 border-[#FF4500] flex justify-between items-center"><span className="text-lg font-bold">{t.total}</span><span className="text-2xl font-black text-[#FFB800]">{finalTotal} جنيه</span></div>
+            <div className="mt-4 pt-4 border-t-2 border-[#FF4500] flex justify-between items-center"><span className="text-lg font-bold">{t.total}</span><span className="text-2xl font-black text-[var(--bb-accent)]">{finalTotal} جنيه</span></div>
           </div>
-          <div className="bg-[#100609] rounded-[2.5rem] p-8 border border-[#1F0A0E] flex flex-col justify-between">
+          <div className="bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)] flex flex-col justify-between">
             <div className="space-y-4">
-              <h3 className="text-xl font-bold text-[#FFB800] mb-2">بيانات التوصيل والاستلام</h3>
+              <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-2">بيانات التوصيل والاستلام</h3>
               <div className="grid grid-cols-2 gap-3 mb-2">
-                <button type="button" onClick={() => setOrderType('delivery')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'delivery' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[#050304] text-zinc-400 border border-[#1F0A0E]'}`}>🛵 توصيل دليفري</button>
-                <button type="button" onClick={() => setOrderType('pickup')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'pickup' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[#050304] text-zinc-400 border border-[#1F0A0E]'}`}>🏪 استلام من الفرع</button>
+                <button type="button" onClick={() => setOrderType('delivery')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'delivery' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border border-[var(--bb-border)]'}`}>🛵 توصيل دليفري</button>
+                <button type="button" onClick={() => setOrderType('pickup')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'pickup' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border border-[var(--bb-border)]'}`}>🏪 استلام من الفرع</button>
               </div>
-              <div><label className="block text-xs text-zinc-300 mb-1">رقم التليفون (11 رقم) *</label><input type="text" inputMode="numeric" maxLength="11" autoComplete="tel" value={customerPhone} onChange={(e) => setCustomerPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" dir="ltr" />
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم التليفون (11 رقم) *</label><input type="text" inputMode="numeric" maxLength="11" autoComplete="tel" value={customerPhone} onChange={(e) => setCustomerPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
                 {customerPhone.length === 11 && isFakeEgPhone(customerPhone) && <p className="text-xs text-red-400 mt-1">الرقم ده شكله مش حقيقي، اكتب رقمك الصح.</p>}
                 {customerPhone.length === 11 && !isEgMobile(customerPhone) && <p className="text-xs text-red-400 mt-1">لازم يبدأ بـ 010 أو 011 أو 012 أو 015.</p>}
                 {customerPhone.length === 11 && isEgMobile(customerPhone) && !isFakeEgPhone(customerPhone) && phoneInfo?.needsCallVerification && <p className="text-xs text-amber-300 mt-1">أول مرة؟ الكاشير هيتصل لتأكيد الرقم، وبعدها بياناتك هتتحفظ للطلبات الجاية.</p>}
                 {phoneInfo?.name && <p className="text-xs text-green-400 mt-1">✅ أهلاً بيك تاني{phoneInfo.name ? ` يا ${phoneInfo.name}` : ''}! جبنالك بياناتك المحفوظة.</p>}
               </div>
               {!isLoggedInCustomer && (
-                <div><label className="block text-xs text-zinc-300 mb-1">رقم سري (4 أرقام) — اختياري</label><input type="password" inputMode="numeric" maxLength="6" autoComplete="off" value={customerPin} onChange={(e) => setCustomerPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="مثال: 4826" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" dir="ltr" />
-                  <p className="text-[11px] text-zinc-500 mt-1">اختياري — احفظ بياناتك وطلباتك، وادخل بيه المرة الجاية من صفحة «طلباتي». لو رقمك له رقم سري من قبل، اكتبه هو هو.</p>
+                <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم سري (4 أرقام) — اختياري</label><input type="password" inputMode="numeric" maxLength="6" autoComplete="off" value={customerPin} onChange={(e) => setCustomerPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="مثال: 4826" className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
+                  <p className="text-[11px] text-[var(--bb-muted)] mt-1">اختياري — احفظ بياناتك وطلباتك، وادخل بيه المرة الجاية من صفحة «طلباتي». لو رقمك له رقم سري من قبل، اكتبه هو هو.</p>
                 </div>
               )}
               {isLoggedInCustomer && <p className="text-xs text-green-400 font-bold">✅ انت مسجّل دخولك — بياناتك المحفوظة هتتملي تلقائياً.</p>}
-              <div><label className="block text-xs text-zinc-300 mb-1">الاسم الكامل *</label><input type="text" autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" /></div>
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">الاسم الكامل *</label><input type="text" autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
               {orderType === 'delivery' && (
                 <>
-                  <div><label className="block text-xs text-zinc-300 mb-1">منطقة التوصيل *</label><select value={selectedZone?._id || ''} onChange={(e) => setSelectedZone(deliveryZones.find(z => z._id === e.target.value))} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm cursor-pointer">{deliveryZones.map(z => (<option key={z._id} value={z._id}>{z.name} ({z.fee} ج)</option>))}</select></div>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">منطقة التوصيل *</label><select value={selectedZone?._id || ''} onChange={(e) => setSelectedZone(deliveryZones.find(z => z._id === e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm cursor-pointer">{deliveryZones.map(z => (<option key={z._id} value={z._id}>{z.name} ({z.fee} ج)</option>))}</select></div>
                   {savedAddresses.length > 0 && (
                     <div>
-                      <label className="block text-xs text-zinc-300 mb-1">عناويني المحفوظة</label>
+                      <label className="block text-xs text-[var(--bb-muted)] mb-1">عناويني المحفوظة</label>
                       <div className="flex flex-wrap gap-2">
                         {savedAddresses.map((a, i) => (
-                          <button key={i} type="button" onClick={() => { setCustomerAddress(a.address || ''); setAddressLabel(a.label || ''); }} className={`px-3 py-2 rounded-xl text-xs font-bold border ${customerAddress === a.address ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{a.label === 'بيت' ? '🏠 بيت' : a.label === 'شغل' ? '💼 شغل' : `📍 ${a.label || 'عنوان'}`}</button>
+                          <button key={i} type="button" onClick={() => { setCustomerAddress(a.address || ''); setAddressLabel(a.label || ''); }} className={`px-3 py-2 rounded-xl text-xs font-bold border ${customerAddress === a.address ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{a.label === 'بيت' ? '🏠 بيت' : a.label === 'شغل' ? '💼 شغل' : `📍 ${a.label || 'عنوان'}`}</button>
                         ))}
-                        <button type="button" onClick={() => { setCustomerAddress(''); setAddressLabel(''); }} className="px-3 py-2 rounded-xl text-xs font-bold border bg-[#050304] text-zinc-300 border-[#1F0A0E]">➕ عنوان جديد</button>
+                        <button type="button" onClick={() => { setCustomerAddress(''); setAddressLabel(''); }} className="px-3 py-2 rounded-xl text-xs font-bold border bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]">➕ عنوان جديد</button>
                       </div>
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs text-zinc-300 mb-1">نوع العنوان (اختياري — عشان يتحفظ عندك للمرة الجاية)</label>
+                    <label className="block text-xs text-[var(--bb-muted)] mb-1">نوع العنوان (اختياري — عشان يتحفظ عندك للمرة الجاية)</label>
                     <div className="flex gap-2">
                       {['بيت', 'شغل'].map((l) => (
-                        <button key={l} type="button" onClick={() => setAddressLabel(addressLabel === l ? '' : l)} className={`flex-1 py-2 rounded-xl text-xs font-bold border ${addressLabel === l ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{l === 'بيت' ? '🏠 بيت' : '💼 شغل'}</button>
+                        <button key={l} type="button" onClick={() => setAddressLabel(addressLabel === l ? '' : l)} className={`flex-1 py-2 rounded-xl text-xs font-bold border ${addressLabel === l ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{l === 'بيت' ? '🏠 بيت' : '💼 شغل'}</button>
                       ))}
                     </div>
                   </div>
-                  <div><label className="block text-xs text-zinc-300 mb-1">العنوان بالتفصيل *{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" /></div>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">العنوان بالتفصيل *{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
                   <div>
                     {loc ? (
                       <div className="flex items-center justify-between gap-3 bg-green-500/10 border border-green-500/40 rounded-2xl p-3 text-sm">
                         <a href={mapsLinkOf(loc)} target="_blank" rel="noreferrer" className="text-green-300 font-bold">📍 تم تحديد موقعك ✅ (اضغط للمعاينة)</a>
-                        <button type="button" onClick={() => setLoc(null)} className="text-xs text-zinc-400 underline shrink-0">مسح</button>
+                        <button type="button" onClick={() => setLoc(null)} className="text-xs text-[var(--bb-muted)] underline shrink-0">مسح</button>
                       </div>
                     ) : (
-                      <button type="button" onClick={shareLocation} disabled={locBusy} className="w-full bg-[#050304] border border-dashed border-[#FF4500]/60 text-[#FFB800] rounded-2xl p-3 text-sm font-bold hover:bg-[#FF4500]/10 transition active:scale-[0.98]">{locBusy ? '⏳ بنحدد موقعك...' : '📍 ضيف موقعي على الخريطة (اختياري)'}</button>
+                      <button type="button" onClick={shareLocation} disabled={locBusy} className="w-full bg-[var(--bb-bg)] border border-dashed border-[#FF4500]/60 text-[var(--bb-accent)] rounded-2xl p-3 text-sm font-bold hover:bg-[#FF4500]/10 transition active:scale-[0.98]">{locBusy ? '⏳ بنحدد موقعك...' : '📍 ضيف موقعي على الخريطة (اختياري)'}</button>
                     )}
-                    <p className="text-[11px] text-zinc-500 mt-1">بيساعد السواق يوصلك أسرع، ومش لازم.</p>
+                    <p className="text-[11px] text-[var(--bb-muted)] mt-1">بيساعد السواق يوصلك أسرع، ومش لازم.</p>
                   </div>
                 </>
               )}
             </div>
             {confirmOpen && (
               <div className="anim-fade-in fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4" onClick={() => setConfirmOpen(false)}>
-                <div dir="rtl" className="anim-sheet-in bg-[#100609] border border-[#FF4500]/60 rounded-3xl w-full max-w-sm p-6 text-center space-y-4" onClick={(e) => e.stopPropagation()}>
-                  <h3 className="text-xl font-black text-[#FFB800]">تأكيد رقم التليفون</h3>
-                  <p className="text-zinc-300 text-sm">هنتواصل معاك على الرقم ده لتأكيد الأوردر. اتأكد إنه صح:</p>
-                  <div className="text-3xl font-black text-white tracking-widest" dir="ltr">{customerPhone}</div>
-                  <p className="text-xs text-zinc-400">{customerName}{orderType === 'delivery' ? ` — ${customerAddress}` : ' — استلام من الفرع'}</p>
+                <div dir="rtl" className="anim-sheet-in bg-[var(--bb-surface)] border border-[#FF4500]/60 rounded-3xl w-full max-w-sm p-6 text-center space-y-4" onClick={(e) => e.stopPropagation()}>
+                  <h3 className="text-xl font-black text-[var(--bb-accent)]">تأكيد رقم التليفون</h3>
+                  <p className="text-[var(--bb-muted)] text-sm">هنتواصل معاك على الرقم ده لتأكيد الأوردر. اتأكد إنه صح:</p>
+                  <div className="text-3xl font-black text-[var(--bb-text)] tracking-widest" dir="ltr">{customerPhone}</div>
+                  <p className="text-xs text-[var(--bb-muted)]">{customerName}{orderType === 'delivery' ? ` — ${customerAddress}` : ' — استلام من الفرع'}</p>
                   <div className="flex gap-3">
-                    <button type="button" onClick={() => setConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-zinc-700 text-white font-bold transition active:scale-[0.98]">✏️ تعديل</button>
+                    <button type="button" onClick={() => setConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--bb-surface2)] text-[var(--bb-text)] font-bold transition active:scale-[0.98]">✏️ تعديل</button>
                     <button type="button" onClick={() => { setConfirmOpen(false); sendOrderToWhatsApp(); }} className="flex-1 py-3 rounded-xl bg-[#25D366] text-black font-black transition active:scale-[0.98]">✅ الرقم صح، ابعت</button>
                   </div>
                 </div>
@@ -1116,7 +1235,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
             {storeClosed && (
               <div className="mt-6 bg-red-500/10 border border-red-500/40 text-red-300 rounded-2xl p-4 text-sm font-bold text-center leading-relaxed">{closedMsgForLang(storeStatus.message, lang)}</div>
             )}
-            <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? (lang === 'en' ? 'Orders are closed now' : 'الطلب مقفول دلوقتي') : t.whatsappOrder}</button>
+            <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-[var(--bb-surface2)] text-[var(--bb-muted)] cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? (lang === 'en' ? 'Orders are closed now' : 'الطلب مقفول دلوقتي') : t.whatsappOrder}</button>
           </div>
         </div>
       )}
@@ -1353,101 +1472,101 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
 
   if (!session?.token) {
     return (
-      <section className="px-6 py-12 max-w-xl mx-auto min-h-[60vh] bg-[#050304] text-white">
-        <h2 className="text-3xl font-black text-[#FFB800] mb-4 border-b border-[#1A0B0E] pb-4">📋 طلباتي</h2>
-        <p className="text-sm text-zinc-400 mb-6 leading-relaxed">ادخل برقم تليفونك والرقم السري عشان تشوف بياناتك المحفوظة وطلباتك اللي فاتت، وتطلبها تاني بضغطة واحدة، وتقيّم الأوردرات.</p>
-        <div className="anim-sheet-in bg-[#100609] rounded-[2.5rem] p-8 border border-[#1F0A0E] space-y-4">
-          <div><label className="block text-xs text-zinc-300 mb-1">رقم التليفون (11 رقم)</label><input type="text" inputMode="numeric" maxLength="11" value={loginPhone} onChange={(e) => setLoginPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" dir="ltr" /></div>
-          <div><label className="block text-xs text-zinc-300 mb-1">الرقم السري</label><input type="password" inputMode="numeric" maxLength="6" value={loginPin} onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') handleLogin(); }} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-2xl p-4 text-white text-sm" dir="ltr" /></div>
+      <section className="px-6 py-12 max-w-xl mx-auto min-h-[60vh] bg-[var(--bb-bg)] text-[var(--bb-text)]">
+        <h2 className="text-3xl font-black text-[var(--bb-accent)] mb-4 border-b border-[var(--bb-border)] pb-4">📋 طلباتي</h2>
+        <p className="text-sm text-[var(--bb-muted)] mb-6 leading-relaxed">ادخل برقم تليفونك والرقم السري عشان تشوف بياناتك المحفوظة وطلباتك اللي فاتت، وتطلبها تاني بضغطة واحدة، وتقيّم الأوردرات.</p>
+        <div className="anim-sheet-in bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)] space-y-4">
+          <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم التليفون (11 رقم)</label><input type="text" inputMode="numeric" maxLength="11" value={loginPhone} onChange={(e) => setLoginPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
+          <div><label className="block text-xs text-[var(--bb-muted)] mb-1">الرقم السري</label><input type="password" inputMode="numeric" maxLength="6" value={loginPin} onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') handleLogin(); }} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
           {loginError && <p className="text-sm text-red-400 font-bold">{loginError}</p>}
           <button onClick={handleLogin} disabled={loginBusy} className="w-full bg-[#FF4500] text-white font-black text-lg py-4 rounded-2xl disabled:opacity-60 transition active:scale-[0.98]">{loginBusy ? '⏳ ...' : 'دخول'}</button>
-          <p className="text-[11px] text-zinc-500 leading-relaxed">لسه معندكش رقم سري؟ اكتبه وانت بتطلب أوردرك الجاي من السلة (اختياري)، وبعدها هتقدر تدخل بيه هنا. ولو نسيته، كلّم المطعم على {RESTAURANT_PHONE}.</p>
+          <p className="text-[11px] text-[var(--bb-muted)] leading-relaxed">لسه معندكش رقم سري؟ اكتبه وانت بتطلب أوردرك الجاي من السلة (اختياري)، وبعدها هتقدر تدخل بيه هنا. ولو نسيته، كلّم المطعم على {RESTAURANT_PHONE}.</p>
         </div>
       </section>
     );
   }
 
   return (
-    <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[#050304] text-white">
+    <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-3xl font-black text-[#FFB800]">📋 طلباتي</h2>
-        <button onClick={handleLogout} className="text-xs font-bold border border-white/20 px-4 py-2 rounded-xl hover:border-red-400 transition active:scale-95">تسجيل الخروج</button>
+        <h2 className="text-3xl font-black text-[var(--bb-accent)]">📋 طلباتي</h2>
+        <button onClick={handleLogout} className="text-xs font-bold border border-[var(--bb-border)] px-4 py-2 rounded-xl hover:border-red-400 transition active:scale-95">تسجيل الخروج</button>
       </div>
       {notice && <p className="text-sm text-amber-300 mb-4">{notice}</p>}
       {loading ? (
-        <p className="text-zinc-400">⏳ بنحمّل بياناتك...</p>
+        <p className="text-[var(--bb-muted)]">⏳ بنحمّل بياناتك...</p>
       ) : (
         <>
           {profile && (
-            <div className="anim-rise bg-[#100609] rounded-[2.5rem] p-6 border border-[#1F0A0E] mb-8">
-              <h3 className="text-lg font-bold text-[#FFB800] mb-3">بياناتي المحفوظة</h3>
-              <p className="text-sm text-zinc-300">👤 {profile.name || '—'} · 📞 <span dir="ltr">{profile.phone}</span></p>
-              {profile.address && <p className="text-sm text-zinc-300 mt-1">📍 {profile.address}{profile.zoneName ? ` (${profile.zoneName})` : ''}</p>}
-              {typeof profile.points === 'number' && <p className="text-sm text-[#FFB800] font-bold mt-1">⭐ نقاطي: {profile.points} نقطة — كل 100 نقطة = خصم 10 ج في الأوردر الجاي</p>}
-              <p className="text-[11px] text-zinc-500 mt-2">البيانات دي هتتملي تلقائياً وانت بتطلب الأوردر الجاي.</p>
-              <div className="mt-4 pt-4 border-t border-[#1F0A0E]">
-                <h4 className="text-sm font-bold text-white mb-2">تغيير الرقم السري</h4>
+            <div className="anim-rise bg-[var(--bb-surface)] rounded-[2.5rem] p-6 border border-[var(--bb-border)] mb-8">
+              <h3 className="text-lg font-bold text-[var(--bb-accent)] mb-3">بياناتي المحفوظة</h3>
+              <p className="text-sm text-[var(--bb-muted)]">👤 {profile.name || '—'} · 📞 <span dir="ltr">{profile.phone}</span></p>
+              {profile.address && <p className="text-sm text-[var(--bb-muted)] mt-1">📍 {profile.address}{profile.zoneName ? ` (${profile.zoneName})` : ''}</p>}
+              {typeof profile.points === 'number' && <p className="text-sm text-[var(--bb-accent)] font-bold mt-1">⭐ نقاطي: {profile.points} نقطة — كل 100 نقطة = خصم 10 ج في الأوردر الجاي</p>}
+              <p className="text-[11px] text-[var(--bb-muted)] mt-2">البيانات دي هتتملي تلقائياً وانت بتطلب الأوردر الجاي.</p>
+              <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
+                <h4 className="text-sm font-bold text-[var(--bb-text)] mb-2">تغيير الرقم السري</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input type="password" inputMode="numeric" maxLength="6" placeholder="القديم" value={oldPin} onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm" dir="ltr" />
-                  <input type="password" inputMode="numeric" maxLength="6" placeholder="الجديد (4-6 أرقام)" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm" dir="ltr" />
-                  <input type="password" inputMode="numeric" maxLength="6" placeholder="أكّد الجديد" value={newPin2} onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm" dir="ltr" />
+                  <input type="password" inputMode="numeric" maxLength="6" placeholder="القديم" value={oldPin} onChange={(e) => setOldPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm" dir="ltr" />
+                  <input type="password" inputMode="numeric" maxLength="6" placeholder="الجديد (4-6 أرقام)" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm" dir="ltr" />
+                  <input type="password" inputMode="numeric" maxLength="6" placeholder="أكّد الجديد" value={newPin2} onChange={(e) => setNewPin2(e.target.value.replace(/\D/g, '').slice(0, 6))} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm" dir="ltr" />
                 </div>
                 {pinMsg && <p className="text-xs mt-2 text-amber-300">{pinMsg}</p>}
-                <button onClick={handleChangePin} className="mt-2 text-xs font-bold bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-xl transition active:scale-95">تغيير الرقم السري</button>
+                <button onClick={handleChangePin} className="mt-2 text-xs font-bold bg-[var(--bb-surface2)] hover:bg-[var(--bb-border)] px-4 py-2 rounded-xl transition active:scale-95">تغيير الرقم السري</button>
               </div>
             </div>
           )}
-          <h3 className="text-xl font-bold text-[#FFB800] mb-4">أوردراتي اللي فاتت</h3>
+          <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-4">أوردراتي اللي فاتت</h3>
           {orders.length === 0 ? (
-            <p className="text-zinc-400 text-sm">لسه مفيش أوردرات على الرقم ده.</p>
+            <p className="text-[var(--bb-muted)] text-sm">لسه مفيش أوردرات على الرقم ده.</p>
           ) : (
             <div className="space-y-4">
               {orders.map((o) => {
                 const draft = ratingDraft[o.orderId] || { stars: o.rating?.stars || 0, comment: o.rating?.comment || '' };
                 const stage = orderTrackingStage(o);
                 return (
-                  <div key={o.orderId} className="anim-rise bg-[#100609] rounded-[2rem] p-6 border border-[#1F0A0E]">
+                  <div key={o.orderId} className="anim-rise bg-[var(--bb-surface)] rounded-[2rem] p-6 border border-[var(--bb-border)]">
                     <div className="flex justify-between items-center mb-2">
-                      <span className="font-black text-[#FFB800]">#{o.orderId}</span>
-                      <span className="text-xs font-bold text-zinc-300">{stage.cancelled ? '✖ ملغي' : stage.current < 0 ? '⏳ بانتظار تأكيد المطعم' : `📍 ${stage.steps[stage.current]}`}</span>
+                      <span className="font-black text-[var(--bb-accent)]">#{o.orderId}</span>
+                      <span className="text-xs font-bold text-[var(--bb-muted)]">{stage.cancelled ? '✖ ملغي' : stage.current < 0 ? '⏳ بانتظار تأكيد المطعم' : `📍 ${stage.steps[stage.current]}`}</span>
                     </div>
-                    <p className="text-xs text-zinc-500 mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG') : ''} · {o.orderType === 'delivery' ? `توصيل (${o.zoneName || ''})` : 'استلام من الفرع'}</p>
+                    <p className="text-xs text-[var(--bb-muted)] mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG') : ''} · {o.orderType === 'delivery' ? `توصيل (${o.zoneName || ''})` : 'استلام من الفرع'}</p>
                     <div className="mb-4"><OrderStepper order={o} /></div>
                     {o.orderType === 'delivery' && Number(o.etaMinutes) > 0 && o.status !== 'completed' && o.status !== 'cancelled' && (
-                      <p className="text-sm font-black text-[#FFB800] bg-[#FFB800]/10 border border-[#FFB800]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
+                      <p className="text-sm font-black text-[var(--bb-accent)] bg-[var(--bb-accent)]/10 border border-[var(--bb-accent)]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
                     )}
                     <div className="space-y-1 mb-3">
                       {(o.items || []).map((it, idx) => (
                         <div key={idx} className="text-sm">
-                          <span className="text-white">{it.quantity}× {itemNameAr({ name: it.name }, lang)}</span>
-                          <span className="text-[#FFB800]"> — {it.price * it.quantity} ج.م</span>
-                          {(it.modifiers || []).map((m, i) => (<p key={i} className="text-xs text-zinc-400 pr-3">- {localizeModifierOption(m, lang)}</p>))}
-                          {it.notes && <p className="text-xs text-[#FFB800] pr-3">📝 {it.notes}</p>}
+                          <span className="text-[var(--bb-text)]">{it.quantity}× {itemNameAr({ name: it.name }, lang)}</span>
+                          <span className="text-[var(--bb-accent)]"> — {it.price * it.quantity} ج.م</span>
+                          {(it.modifiers || []).map((m, i) => (<p key={i} className="text-xs text-[var(--bb-muted)] pr-3">- {localizeModifierOption(m, lang)}</p>))}
+                          {it.notes && <p className="text-xs text-[var(--bb-accent)] pr-3">📝 {it.notes}</p>}
                         </div>
                       ))}
                     </div>
-                    <div className="flex justify-between items-center pt-3 border-t border-[#1F0A0E] text-sm font-bold">
-                      <span>الإجمالي:</span><span className="text-[#FFB800] text-lg font-black">{o.grandTotal} ج.م</span>
+                    <div className="flex justify-between items-center pt-3 border-t border-[var(--bb-border)] text-sm font-bold">
+                      <span>الإجمالي:</span><span className="text-[var(--bb-accent)] text-lg font-black">{o.grandTotal} ج.م</span>
                     </div>
                     {o.status === 'completed' && Number(o.loyaltyPointsEarned) > 0 && <p className="text-xs text-green-400 font-bold mt-2">🎉 تم إضافة {o.loyaltyPointsEarned} نقطة، تقدر تستبدلهم بخصم</p>}
                     <div className="flex gap-2 mt-4 flex-wrap">
                       <button onClick={() => reorder(o)} className="flex-1 min-w-[140px] bg-[#FF4500] text-white font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">🔁 اطلب تاني</button>
                     </div>
                     {o.status === 'completed' && (o.rating ? (
-                      <div className="mt-4 pt-4 border-t border-[#1F0A0E]">
+                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
                         <p className="text-sm font-bold mb-1">تقييمك للأوردر: <span className="text-amber-300">{'★'.repeat(Number(o.rating.stars))}{'☆'.repeat(Math.max(0, 5 - Number(o.rating.stars)))}</span></p>
-                        {o.rating.comment && <p className="text-xs text-zinc-400">💬 {o.rating.comment}</p>}
+                        {o.rating.comment && <p className="text-xs text-[var(--bb-muted)]">💬 {o.rating.comment}</p>}
                       </div>
                     ) : (
-                      <div className="mt-4 pt-4 border-t border-[#1F0A0E]">
+                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
                         <p className="text-sm font-bold mb-2">قيّم الأوردر:</p>
                         <div className="flex gap-1 mb-2">
                           {[1, 2, 3, 4, 5].map(n => (
                             <button key={n} type="button" onClick={() => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, stars: n } }))} className="text-3xl leading-none transition active:scale-125">{n <= (draft.stars || 0) ? '⭐' : '☆'}</button>
                           ))}
                         </div>
-                        <textarea value={draft.comment || ''} onChange={(e) => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, comment: e.target.value.slice(0, 300) } }))} placeholder="قولنا رأيك (اختياري)..." className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm mb-2" />
-                        <button onClick={() => submitRating(o)} disabled={ratingBusy === o.orderId} className="text-xs font-bold bg-[#FFB800] text-black px-4 py-2 rounded-xl disabled:opacity-60 transition active:scale-95">إرسال التقييم</button>
+                        <textarea value={draft.comment || ''} onChange={(e) => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, comment: e.target.value.slice(0, 300) } }))} placeholder="قولنا رأيك (اختياري)..." className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm mb-2" />
+                        <button onClick={() => submitRating(o)} disabled={ratingBusy === o.orderId} className="text-xs font-bold bg-[var(--bb-accent)] text-black px-4 py-2 rounded-xl disabled:opacity-60 transition active:scale-95">إرسال التقييم</button>
                       </div>
                     ))}
                   </div>
@@ -1623,7 +1742,7 @@ const BahbahLoader = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#050505] flex flex-col items-center justify-center text-white px-4" dir="rtl">
+    <div className="min-h-screen bg-[#FFF9F3] flex flex-col items-center justify-center text-[#221410] px-4" dir="rtl">
       <style>{`
         @keyframes bbl-bounce { 0%,100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-18px) rotate(4deg); } }
         @keyframes bbl-flame { from { transform: scale(0.9,0.85); opacity: .8; } to { transform: scale(1.15,1.3); opacity: 1; } }
@@ -1637,8 +1756,8 @@ const BahbahLoader = () => {
       <div className="flex gap-2 text-4xl mt-2">
         <span className="bbl-flame">🔥</span><span className="bbl-flame" style={{ animationDelay: '.15s' }}>🔥</span><span className="bbl-flame" style={{ animationDelay: '.3s' }}>🔥</span>
       </div>
-      <h2 className="text-[#ef321b] font-black text-3xl italic tracking-wider mt-6">BAHBAH BURGER</h2>
-      <p key={msgIdx} className="bbl-msg text-white/60 text-sm mt-3 h-5">{messages[msgIdx]}</p>
+      <h2 className="text-[#FF4500] font-black text-3xl italic tracking-wider mt-6">BAHBAH BURGER</h2>
+      <p key={msgIdx} className="bbl-msg text-[#7A6A5E] text-sm mt-3 h-5">{messages[msgIdx]}</p>
     </div>
   );
 };
@@ -1759,46 +1878,46 @@ const CustomerChatWidget = ({ hidden }) => {
   };
 
   return (
-    <div dir="rtl" className={`fixed bottom-4 left-4 z-[70] flex flex-col items-start gap-3${hidden ? ' hidden' : ''}`}>
+    <div dir="rtl" className={`fixed bottom-24 left-4 z-[70] flex flex-col items-start gap-3${hidden ? ' hidden' : ''}`}>
       {open && (
-        <div className="anim-panel-in w-[92vw] max-w-sm h-[62vh] max-h-[540px] bg-[#100609] border border-[#FF4500]/50 rounded-3xl shadow-2xl shadow-black/60 flex flex-col overflow-hidden">
+        <div className="anim-panel-in w-[92vw] max-w-sm h-[62vh] max-h-[540px] bg-[var(--bb-surface)] border border-[#FF4500]/50 rounded-3xl shadow-2xl shadow-black/60 flex flex-col overflow-hidden">
           <div className="bg-[#FF4500] px-4 py-3 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-2xl">💬</span>
               <div>
-                <p className="font-black text-white text-sm leading-tight">كلم الكاشير</p>
+                <p className="font-black text-[var(--bb-text)] text-sm leading-tight">كلم الكاشير</p>
                 <p className="text-white/80 text-[11px]">اسأل عن أي حاجة وهنرد عليك على طول</p>
               </div>
             </div>
-            <button type="button" onClick={() => setOpen(false)} className="text-white/90 hover:text-white text-lg font-black px-2">✕</button>
+            <button type="button" onClick={() => setOpen(false)} className="text-white/90 hover:text-[var(--bb-text)] text-lg font-black px-2">✕</button>
           </div>
 
           {!identified ? (
             <div className="flex-1 p-4 space-y-3 overflow-y-auto">
-              <p className="text-zinc-300 text-sm">عشان نرد عليك، اكتب اسمك ورقم موبايلك:</p>
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="الاسم" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#FF4500]" />
-              <input value={phone} onChange={(e) => setPhone(normalizeEgPhoneInput(e.target.value))} inputMode="numeric" dir="ltr" placeholder="01xxxxxxxxx" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#FF4500]" />
+              <p className="text-[var(--bb-muted)] text-sm">عشان نرد عليك، اكتب اسمك ورقم موبايلك:</p>
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="الاسم" className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-4 py-3 text-[var(--bb-text)] text-sm focus:outline-none focus:border-[#FF4500]" />
+              <input value={phone} onChange={(e) => setPhone(normalizeEgPhoneInput(e.target.value))} inputMode="numeric" dir="ltr" placeholder="01xxxxxxxxx" className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-4 py-3 text-[var(--bb-text)] text-sm focus:outline-none focus:border-[#FF4500]" />
               {formError && <p className="text-red-400 text-xs">{formError}</p>}
               <button type="button" onClick={startChat} className="w-full bg-[#FF4500] hover:bg-[#E03D00] text-white font-black py-3 rounded-xl text-sm transition active:scale-[0.98]">ابدأ الشات 💬</button>
-              <p className="text-zinc-500 text-[11px] text-center">من غير رقم سري — رقمك بس عشان نعرف نرد عليك.</p>
+              <p className="text-[var(--bb-muted)] text-[11px] text-center">من غير رقم سري — رقمك بس عشان نعرف نرد عليك.</p>
             </div>
           ) : (
             <>
-              <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#050304]">
-                {messages.length === 0 && <p className="text-zinc-500 text-xs text-center py-6">أهلاً بيك 👋 اكتب سؤالك والكاشير هترد عليك.</p>}
+              <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[var(--bb-bg)]">
+                {messages.length === 0 && <p className="text-[var(--bb-muted)] text-xs text-center py-6">أهلاً بيك 👋 اكتب سؤالك والكاشير هترد عليك.</p>}
                 {messages.map((m) => (
                   <div key={m.id} className={`anim-msg-in flex ${m.from === 'customer' ? 'justify-start' : 'justify-end'}`}>
-                    <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${m.from === 'customer' ? 'bg-[#FF4500] text-white rounded-tr-sm' : 'bg-zinc-800 text-zinc-100 rounded-tl-sm'}`}>
-                      {m.from === 'staff' && <p className="text-[11px] font-bold text-[#FFB800] mb-0.5">الكاشير{m.staffName ? ` · ${m.staffName}` : ''}</p>}
+                    <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${m.from === 'customer' ? 'bg-[#FF4500] text-white rounded-tr-sm' : 'bg-[var(--bb-surface2)] text-[var(--bb-text)] rounded-tl-sm'}`}>
+                      {m.from === 'staff' && <p className="text-[11px] font-bold text-[var(--bb-accent)] mb-0.5">الكاشير{m.staffName ? ` · ${m.staffName}` : ''}</p>}
                       <p>{m.text}</p>
-                      <p className={`text-[10px] mt-1 ${m.from === 'customer' ? 'text-white/60' : 'text-zinc-500'}`}>{dayTime(m.createdAt)}</p>
+                      <p className={`text-[10px] mt-1 ${m.from === 'customer' ? 'text-white/60' : 'text-[var(--bb-muted)]'}`}>{dayTime(m.createdAt)}</p>
                     </div>
                   </div>
                 ))}
               </div>
-              {sendError && <p className="text-red-400 text-xs px-3 pt-2 bg-[#050304]">{sendError}</p>}
-              <div className="p-2.5 border-t border-[#1F0A0E] flex gap-2 bg-[#100609]">
-                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') sendMessage(); }} maxLength={500} placeholder="اكتب رسالتك..." className="flex-1 bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#FF4500]" />
+              {sendError && <p className="text-red-400 text-xs px-3 pt-2 bg-[var(--bb-bg)]">{sendError}</p>}
+              <div className="p-2.5 border-t border-[var(--bb-border)] flex gap-2 bg-[var(--bb-surface)]">
+                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') sendMessage(); }} maxLength={500} placeholder="اكتب رسالتك..." className="flex-1 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2.5 text-[var(--bb-text)] text-sm focus:outline-none focus:border-[#FF4500]" />
                 <button type="button" onClick={sendMessage} disabled={sending || !input.trim()} className="bg-[#FF4500] hover:bg-[#E03D00] disabled:opacity-50 text-white font-black px-4 rounded-xl text-sm transition active:scale-[0.98]">إرسال</button>
               </div>
             </>
@@ -1808,7 +1927,7 @@ const CustomerChatWidget = ({ hidden }) => {
 
       <button type="button" onClick={toggleOpen} className="anim-chat-bubble relative w-14 h-14 rounded-full bg-[#FF4500] hover:bg-[#E03D00] shadow-lg shadow-orange-500/40 flex items-center justify-center text-2xl transition active:scale-95" title="كلم الكاشير">
         {open ? '✕' : '💬'}
-        {unread > 0 && <span key={unread} className="anim-pop absolute -top-1 -right-1 bg-red-600 text-white text-[11px] font-black min-w-5 h-5 px-1 flex items-center justify-center rounded-full border-2 border-[#050304]">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span key={unread} className="anim-pop absolute -top-1 -right-1 bg-red-600 text-white text-[11px] font-black min-w-5 h-5 px-1 flex items-center justify-center rounded-full border-2 border-[var(--bb-bg)]">{unread > 9 ? '9+' : unread}</span>}
       </button>
     </div>
   );
@@ -1860,14 +1979,34 @@ function App() {
   const [menuItems, setMenuItems] = useState(menuCache ? menuCache.items : []);
   const [categories, setCategories] = useState(menuCache && Array.isArray(menuCache.categories) ? menuCache.categories : []);
   const [siteSettings, setSiteSettings] = useState(menuCache && menuCache.settings ? menuCache.settings : { heroImage: '', heroTitleAr: '', heroTitleEn: '', logoImage: '' });
-  const [lang, setLang] = useState('ar');
+  const [lang, setLang] = useState(() => { try { const s = localStorage.getItem('bahbah-lang'); if (s === 'ar' || s === 'en') return s; } catch (e) {} return 'ar'; });
+  const [theme, setTheme] = useState(() => { try { const s = localStorage.getItem('bahbah-theme'); if (s === 'dark' || s === 'light') return s; } catch (e) {} return (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; });
+  const [homeHeat, setHomeHeat] = useState('Original');
   const [logoClicks, setLogoClicks] = useState(0);
   const [isLoading, setIsLoading] = useState(!menuCache);
   const storeStatus = useStoreStatus();
+  // العروض الحقيقية بس: أصناف عليها خصم أكبر من صفر — لو مفيش، التاب والسكشن بيختفوا
+  const offerItems = menuItems.filter(i => (i.discount || 0) > 0);
+  // أقل سعر في المنيو (سعر الأساس أو أول اختيار) — لشارة «يبدأ من» في الهيرو
+  const minPrice = (() => {
+    let m = 0;
+    menuItems.forEach(it => {
+      const b = it.price > 0 ? it.price : (it.modifierGroups?.[1]?.options?.[0]?.price || 0);
+      if (b > 0 && (m === 0 || b < m)) m = b;
+    });
+    return m;
+  })();
+  // وقت القفل الحقيقي للشارة والتيكر (عربي + إنجليزي)
+  const closeParts = String(storeStatus?.closeTime || '03:00').split(':');
+  const closeH = Number(closeParts[0]) || 3;
+  const closeM = String(closeParts[1] || '00').padStart(2, '0');
+  const closeAr = storeStatus?.closeTime ? fmtTime(storeStatus.closeTime) : '3 الفجر';
+  const closeEn = `${closeH % 12 || 12}:${closeM} ${closeH >= 12 ? 'PM' : 'AM'}`;
 
   const [selectedItemDetail, setSelectedItemDetail] = useState(null);
   const [selectedModifiers, setSelectedModifiers] = useState({});
   const [itemNotes, setItemNotes] = useState('');
+  const [modalQty, setModalQty] = useState(1);
 
   const fetchItems = async () => { try { const res = await fetch(`${API_BASE}/api/items`); const data = await res.json(); const list = data.map(item => ({ ...item, discount: Number(item.discount) || 0 })); setMenuItems(list); return list; } catch (err) { return null; } };
   const fetchCategories = async () => { try { const res = await fetch(`${API_BASE}/api/categories`); const data = await res.json(); setCategories(data); return data; } catch (err) { return null; } };
@@ -1892,6 +2031,18 @@ function App() {
   useEffect(() => {
     try { localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart)); } catch (e) {}
   }, [cart]);
+
+  // اللغة: بتتحفظ وبتبدّل اتجاه الصفحة كله (RTL عربي / LTR إنجليزي)
+  useEffect(() => {
+    try { localStorage.setItem('bahbah-lang', lang); } catch (e) {}
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  // الثيم: بيتحفظ، وأول مرة بيتبع إعداد الجهاز
+  useEffect(() => {
+    try { localStorage.setItem('bahbah-theme', theme); } catch (e) {}
+  }, [theme]);
 
   // لو صنف اتشال من المنيو بعد ما اتحفظ في السلة، نشيله منها أول ما المنيو يتحدّث
   useEffect(() => {
@@ -1932,7 +2083,18 @@ function App() {
       setSelectedItemDetail({ ...item, modifierGroups: migratedGroups });
       // نختار أول حجم افتراضياً عشان السعر ميظهرش 0 أبداً (سعر الأساس = أول حجم)
       const sizeIdx = migratedGroups.findIndex(g => /حجم|size/i.test(g.name || ''));
-      setSelectedModifiers(sizeIdx >= 0 && migratedGroups[sizeIdx].options?.length ? { [sizeIdx]: [0] } : {});
+      const sel = sizeIdx >= 0 && migratedGroups[sizeIdx].options?.length ? { [sizeIdx]: [0] } : {};
+      // الحرارة اللي اتختارت من الرئيسية بتتطبق هنا لو الصنف فيه مجموعة حرارة
+      const heatIdx = migratedGroups.findIndex(g => /hot|حار|حرارة|spicy|spice/i.test(g.name || ''));
+      if (heatIdx >= 0 && heatIdx !== sizeIdx) {
+        const opts = migratedGroups[heatIdx].options || [];
+        const normHeat = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const h = normHeat(homeHeat);
+        const hIdx = opts.findIndex(o => { const n = normHeat(o.name); return n && h && (n === h || n.includes(h) || h.includes(n)); });
+        if (hIdx >= 0) sel[heatIdx] = [hIdx];
+      }
+      setSelectedModifiers(sel);
+      setModalQty(1);
       setItemNotes('');
       track('ViewContent', { content_name: item.name, content_ids: [String(item._id)], content_type: 'product', value: getDiscountedPrice(item.price, item.discount), currency: 'EGP' });
     } else {
@@ -1998,16 +2160,27 @@ function App() {
     const modifierSelections = selectedItemDetail.modifierGroups.map((group, groupIndex) => ({
       groupIndex, optionIndices: [...(selectedModifiers[groupIndex] || [])]
     })).filter(selection => selection.optionIndices.length > 0);
-    setCart([...cart, { ...selectedItemDetail, cartId: Date.now() + Math.random(), price: modalFinalPrice, modifiersInfo, modifierSelections, notes: itemNotes }]);
-    track('AddToCart', { content_name: selectedItemDetail.name, content_ids: [String(selectedItemDetail._id)], content_type: 'product', value: modalFinalPrice, currency: 'EGP' });
-    setSelectedItemDetail(null); setSelectedModifiers({}); setItemNotes('');
+    const qty = Math.max(1, modalQty || 1);
+    const copies = [];
+    for (let k = 0; k < qty; k++) copies.push({ ...selectedItemDetail, cartId: Date.now() + Math.random() + k, price: modalFinalPrice, modifiersInfo, modifierSelections, notes: itemNotes });
+    setCart([...cart, ...copies]);
+    track('AddToCart', { content_name: selectedItemDetail.name, content_ids: [String(selectedItemDetail._id)], content_type: 'product', value: modalFinalPrice * qty, currency: 'EGP' });
+    setSelectedItemDetail(null); setSelectedModifiers({}); setItemNotes(''); setModalQty(1);
   };
 
   if (isLoading) return <BahbahLoader />;
 
   return (
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#050304] text-white font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white">
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} data-theme={isStaffPage ? undefined : theme} className={isStaffPage ? "min-h-screen bg-[#050304] text-white font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white" : "bb-app min-h-screen font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white"}>
       {!isStaffPage && (<style>{`
+        .bb-app { --bb-bg: #FFF9F3; --bb-surface: #FFFFFF; --bb-surface2: #FFF1E6; --bb-text: #221410; --bb-muted: #7A6A5E; --bb-border: #F2E3D5; --bb-accent: #FF4500; --bb-accent-dark: #E03D00; --bb-wa: #25D366; background: var(--bb-bg); color: var(--bb-text); font-family: 'Cairo', system-ui, sans-serif; }
+        .bb-app[data-theme="dark"] { --bb-bg: #0E0E0E; --bb-surface: #1A1A1A; --bb-surface2: #242424; --bb-text: #FFFFFF; --bb-muted: rgba(255,255,255,.62); --bb-border: rgba(255,255,255,.12); }
+        .bb-hero-title { font-family: 'Rubik Wet Paint', 'Permanent Marker', cursive; letter-spacing: 0.01em; }
+        .bb-hero-fire-bg { display: none; }
+        @media (min-width: 768px) { .bb-hero-fire-bg { display: block; background-image: url(/hero-fire-clean.jpg); background-size: cover; background-position: center; } }
+        .bb-hero-fire-img { display: none; }
+        @media (max-width: 767px) { .bb-hero-fire-img { display: block; background-image: url(/hero-fire-clean.jpg); background-size: cover; background-position: right center; } }
+        @keyframes bahbah-marquee { from { transform: translateX(0); } to { transform: translateX(-25%); } }
         @keyframes anim-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes anim-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
         @keyframes anim-fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -2031,22 +2204,24 @@ function App() {
         .anim-chat-bubble { animation: anim-panel-in .35s ease both, anim-soft-pulse 2.8s ease-in-out 1.2s infinite; }
         @media (prefers-reduced-motion: reduce) { .anim-rise, .anim-pop, .anim-fade-in, .anim-sheet-in, .anim-panel-in, .anim-msg-in, .anim-chat-bubble { animation: none !important; } }
       `}</style>)}
-      {!isStaffPage && <nav className="sticky top-0 z-50 bg-[#050505]/95 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-[1500px] mx-auto h-[78px] px-5 md:px-10 flex items-center justify-between">
-          <Link to="/" className="shrink-0 flex items-center">
-            {siteSettings.logoImage ? <img src={siteSettings.logoImage} alt="Bahbah Burger" className="h-14 md:h-16 w-auto object-contain" /> : <span className="text-3xl font-black italic text-white">Bahbah</span>}
+      {!isStaffPage && <nav className="sticky top-0 z-50 bg-[var(--bb-surface)]/95 backdrop-blur-md border-b border-[var(--bb-border)]">
+        <div className="max-w-[1200px] mx-auto h-[72px] px-4 md:px-8 flex items-center justify-between gap-3">
+          <Link to="/" className="shrink-0 flex items-center gap-2">
+            {siteSettings.logoImage ? <img src={siteSettings.logoImage} alt="Bahbah Burger" className="h-12 md:h-14 w-auto object-contain" /> : <span className="text-2xl font-black italic text-[var(--bb-text)]">Bahbah</span>}
+            {storeStatus?.isOpen && storeStatus?.closeTime && <span className="hidden sm:inline-flex items-center gap-1.5 bg-green-500/15 text-[#22c55e] border border-green-500/30 text-[11px] font-black px-2.5 py-1 rounded-full whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />{lang === 'en' ? `Open till ${closeEn}` : `مفتوح لحد ${closeAr}`}</span>}
           </Link>
-          <div className="hidden md:flex items-center gap-10 text-sm font-black">
-            <Link to="/" className="relative py-7 hover:text-[#ef321b] transition">الرئيسية</Link>
-            <Link to="/menu" className="py-7 hover:text-[#ef321b] transition">المنيو</Link>
-            <Link to="/my-orders" className="py-7 hover:text-[#ef321b] transition">طلباتي</Link>
+          <div className="hidden md:flex items-center gap-8 text-sm font-black text-[var(--bb-text)]">
+            <Link to="/" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Home' : 'الرئيسية'}</Link>
+            <Link to="/menu" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Menu' : 'المنيو'}</Link>
+            {offerItems.length > 0 && <Link to="/offers" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Offers' : 'العروض'}</Link>}
+            <Link to="/my-orders" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'My Orders' : 'طلباتي'}</Link>
           </div>
-          <div className="flex items-center gap-4">
-            <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="text-xs font-black border border-white/15 px-3 py-1.5 hover:border-[#ef321b] transition active:scale-95">{lang === 'ar' ? 'EN' : 'عربي'}</button>
-            <Link to="/my-orders" className="text-xs font-black border border-white/15 px-3 py-1.5 hover:border-[#ef321b] transition active:scale-95">📋 طلباتي</Link>
-            <Link to="/cart" className="relative flex items-center gap-2 hover:text-[#ef321b] transition active:scale-95">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="text-xs font-black border border-[var(--bb-border)] text-[var(--bb-text)] px-3 py-1.5 rounded-full hover:border-[var(--bb-accent)] transition active:scale-95">{lang === 'ar' ? 'EN' : 'عربي'}</button>
+            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'} className="w-8 h-8 rounded-full border border-[var(--bb-border)] text-[var(--bb-text)] flex items-center justify-center hover:border-[var(--bb-accent)] transition active:scale-95">{theme === 'dark' ? '☀️' : '🌙'}</button>
+            <Link to="/cart" className="relative flex items-center gap-2 text-[var(--bb-text)] hover:text-[var(--bb-accent)] transition active:scale-95">
               <span className="text-2xl">🛒</span>
-              <span key={cart.length} className="anim-pop absolute -top-2 -right-3 bg-[#ef321b] text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-black">{cart.length}</span>
+              <span key={cart.length} className="anim-pop absolute -top-2 -right-3 bg-[#FF4500] text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-black">{cart.length}</span>
             </Link>
           </div>
         </div>
@@ -2055,8 +2230,9 @@ function App() {
 
       <div className="flex-1">
         <Routes>
-          <Route path="/" element={<HomePage lang={lang} siteSettings={siteSettings} menuItems={menuItems} categories={categories} handleOpenItemDetails={handleOpenItemDetailsModal} menuRef={menuRef} cart={cart} setCart={setCart} />} />
-          <Route path="/menu" element={<MenuPage menuItems={menuItems} categories={categories} lang={lang} handleOpenItemDetails={handleOpenItemDetailsModal} cart={cart} setCart={setCart} />} />
+          <Route path="/" element={<HomePage lang={lang} siteSettings={siteSettings} menuItems={menuItems} categories={categories} handleOpenItemDetails={handleOpenItemDetailsModal} menuRef={menuRef} cart={cart} setCart={setCart} theme={theme} homeHeat={homeHeat} setHomeHeat={setHomeHeat} offerItems={offerItems} storeStatus={storeStatus} minPrice={minPrice} />} />
+          <Route path="/menu" element={<MenuPage menuItems={menuItems} categories={categories} lang={lang} handleOpenItemDetails={handleOpenItemDetailsModal} cart={cart} setCart={setCart} storeStatus={storeStatus} />} />
+          <Route path="/offers" element={<OffersPage menuItems={menuItems} lang={lang} handleOpenItemDetails={handleOpenItemDetailsModal} cart={cart} setCart={setCart} />} />
           <Route path="/secret-admin-dashboard" element={<Suspense fallback={<BahbahLoader />}><AdminDashboard menuItems={menuItems} categories={categories} siteSettings={siteSettings} lang={lang} fetchItems={fetchItems} fetchCategories={fetchCategories} fetchSettings={fetchSettings} /></Suspense>} />
           <Route path="/cashier" element={<Suspense fallback={<BahbahLoader />}><CashierDashboard /></Suspense>} />
           <Route path="/pos" element={<Suspense fallback={<BahbahLoader />}><CashierDashboard initialTab="pos" /></Suspense>} />
@@ -2157,31 +2333,42 @@ function App() {
                 <h4 className="font-bold text-gray-800 text-[14px] mb-2">الملاحظات</h4>
                 <textarea rows="2" placeholder="أي ملاحظات خاصة بالطلب..." value={itemNotes} onChange={(e) => setItemNotes(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-gray-800 text-xs focus:outline-none focus:border-[#FF4500]" />
               </div>
+
+              {/* 5. الكمية */}
+              <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm p-3 flex items-center justify-between">
+                <h4 className="font-bold text-gray-800 text-[14px]">{lang === 'en' ? 'Quantity' : 'الكمية'}</h4>
+                <span className="flex items-center rounded-full border border-[#FF4500] bg-[#FF4500]/10 overflow-hidden">
+                  <button type="button" onClick={() => setModalQty(q => Math.max(1, q - 1))} className="w-11 h-11 flex items-center justify-center text-xl font-black text-gray-800 hover:bg-[#FF4500] hover:text-white transition active:scale-90">−</button>
+                  <span className="min-w-[2rem] text-center font-black text-base text-gray-900">{modalQty}</span>
+                  <button type="button" onClick={() => setModalQty(q => Math.min(99, q + 1))} className="w-11 h-11 flex items-center justify-center text-xl font-black text-gray-800 hover:bg-[#FF4500] hover:text-white transition active:scale-90">+</button>
+                </span>
+              </div>
             </div>
 
-            {/* 5. زر الإضافة للسلة */}
+            {/* 6. زر الإضافة للسلة */}
             <div className="bg-white p-3 border-t border-gray-200 shrink-0">
               <button onClick={handleAddCustomizedItemToCart} disabled={!isFormValid()} className={`w-full flex items-center justify-between font-bold py-3 px-5 rounded-xl transition active:scale-[0.98] ${isFormValid() ? 'bg-[#FF4500] text-white hover:bg-[#E03D00] shadow-lg shadow-orange-500/30' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-                <span className="text-sm">{modalDisplayPrice} ج.م</span>
-                <span className="text-sm">إضافة للسلة</span>
+                <span className="text-sm">{lang === 'en' ? 'Add to cart' : 'أضف للسلة'} • {modalDisplayPrice * Math.max(1, modalQty || 1)} ج.م</span>
+                <span className="text-sm">{modalQty > 1 ? `${modalQty}× ` : ''}{modalDisplayPrice} ج.م</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {!isStaffPage && <footer id="footer" onClick={handleSecretLogoClick} className="bg-[#080808] border-t border-[#8d1710] mt-0 text-white/60 py-10 px-4 text-center cursor-default select-none">
-        <div className="text-[#ef321b] text-3xl font-black italic mb-4">BAHBAH BURGER</div>
-        <div className="flex flex-col items-center gap-2 text-sm font-bold text-white/70">
+      {!isStaffPage && <footer id="footer" onClick={handleSecretLogoClick} className="bg-[var(--bb-surface)] border-t border-[var(--bb-border)] mt-0 text-[var(--bb-muted)] py-10 px-4 pb-28 text-center cursor-default select-none">
+        <div className="text-[var(--bb-accent)] text-3xl font-black italic mb-4">BAHBAH BURGER</div>
+        <div className="flex flex-col items-center gap-2 text-sm font-bold text-[var(--bb-text)]">
           <span>📍 {lang === 'en' ? 'Al Jawhara Mall, El Shorouk City' : 'مول الجوهرة، مدينة الشروق'}</span>
-          <a href={`tel:${RESTAURANT_PHONE}`} dir="ltr" className="hover:text-white transition">📞 {RESTAURANT_PHONE}</a>
+          <a href={`tel:${RESTAURANT_PHONE}`} dir="ltr" className="hover:text-[var(--bb-accent)] transition">📞 {RESTAURANT_PHONE}</a>
           <span>🕐 {lang === 'en' ? 'Daily 12:00 PM – 3:00 AM' : 'يومياً 12:00 ظهراً – 03:00 فجراً'}</span>
-          <a href="https://www.google.com/maps/search/?api=1&query=Bahbah+Burger+Al+Jawhara+Mall+El+Shorouk" target="_blank" rel="noreferrer" className="text-[#FFB800] underline underline-offset-2 hover:text-white transition">🗺️ {lang === 'en' ? 'View on map' : 'الموقع على الخريطة'}</a>
+          <a href="https://www.google.com/maps/search/?api=1&query=Bahbah+Burger+Al+Jawhara+Mall+El+Shorouk" target="_blank" rel="noreferrer" className="text-[var(--bb-accent)] underline underline-offset-2 hover:opacity-80 transition">🗺️ {lang === 'en' ? 'View on map' : 'الموقع على الخريطة'}</a>
         </div>
-        <p className="mt-6 text-xs text-white/45 leading-relaxed">جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger</p>
+        <p className="mt-6 text-xs text-[var(--bb-muted)] leading-relaxed">جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger</p>
       </footer>}
 
-      {['/', '/menu', '/cart', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
+      {!isStaffPage && <BottomBar lang={lang} cart={cart} hasOffers={offerItems.length > 0} />}
+      {['/', '/menu', '/offers', '/cart', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
     </div>
   );
 }
