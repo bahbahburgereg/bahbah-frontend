@@ -470,7 +470,7 @@ const BottomBar = ({ lang, cart, hasOffers }) => {
 };
 
 // ================= 1. صفحة الرئيسية =================
-const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDetails, menuRef, cart, setCart, theme, homeHeat, setHomeHeat, offerItems, storeStatus, minPrice }) => {
+const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDetails, menuRef, cart, setCart, theme, offerItems, storeStatus, minPrice }) => {
   const t = translations[lang];
   const [selectedHomeCat, setSelectedHomeCat] = useState('');
   const isDark = theme === 'dark';
@@ -489,57 +489,38 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
   const filteredHomeItems = menuItems.filter(item => item.category === selectedHomeCat).slice(0, 6);
   const smashItems = menuItems.filter(item => (item.category || '').toLowerCase().includes('smash') || (item.category || '').includes('سماش')).sort((a, b) => (a.order || 0) - (b.order || 0)).slice(0, 4);
   const bestItems = smashItems.length > 0 ? smashItems : menuItems.slice(0, 4);
-  const heats = ['Original', 'Hot', 'X Hot'];
-  const heatLabel = (h) => lang === 'en' ? h : h === 'Original' ? 'عادي' : h === 'Hot' ? 'حار' : 'إكس حار';
   const offers = offerItems || [];
   const isAr = lang === 'ar';
 
   return (
     <div className="overflow-hidden">
       {/* ===== HERO: صورة نار كاملة العرض (نفس الشكل في الفاتح والداكن) ===== */}
-      <section className="relative overflow-hidden w-full" style={{ minHeight: '480px' }} dir={isAr ? 'rtl' : 'ltr'}>
-        {/* الخلفية: صورة البرجر النارية — كاملة العرض من غير كارت أو إطار */}
-        <div className="absolute inset-0 bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-clean.jpg)', backgroundPosition: 'right center' }} aria-hidden="true" />
-        {/* تدرج داكن على جهة النص بس (ديسكتوب) */}
+      <section className="relative overflow-hidden w-full" style={{ minHeight: '85vh', background: isDark ? '#0E0E0E' : '#2A1206' }} dir="ltr">
+        {/* الخلفية: صورة البرجر النارية — ديسكتوب فقط، كاملة العرض من غير كارت أو إطار */}
+        <div className="absolute inset-0 hidden md:block bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-clean.jpg)', backgroundPosition: 'right center' }} aria-hidden="true" />
+        {/* تدرج داكن من الشمال (جهة النص) — ديسكتوب فقط، البرجر على اليمين باين كامل */}
         <div className="absolute inset-0 hidden md:block" style={{ background: isDark
-          ? (isAr ? 'linear-gradient(to left, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)' : 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)')
-          : (isAr ? 'linear-gradient(to left, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))' : 'linear-gradient(to right, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))') }} aria-hidden="true" />
-        {/* تدرج سفلي للموبايل عشان النص يبان فوق الصورة */}
-        <div className="absolute inset-0 md:hidden" style={{ background: isDark ? 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.35) 55%, rgba(0,0,0,0.05) 85%)' : 'linear-gradient(to top, rgba(40,18,8,0.88) 0%, rgba(40,18,8,0.4) 55%, rgba(40,18,8,0.08) 85%)' }} aria-hidden="true" />
+          ? 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)'
+          : 'linear-gradient(to right, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))' }} aria-hidden="true" />
+        {/* تدرج داكن من فوق على الموبايل عشان النص يبان */}
+        <div className="absolute inset-x-0 top-0 h-[55%] md:hidden" style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.15) 60%, transparent 100%)' }} aria-hidden="true" />
 
-        <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-14 md:pt-16 pb-10 md:pb-14 flex flex-col justify-end md:justify-center min-h-[480px] md:min-h-[520px]">
+        <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-10 md:pt-16 pb-8 md:pb-14 flex flex-col md:justify-center md:min-h-[85vh] text-left">
           <div className="max-w-[640px]">
             <div className="font-black tracking-[0.3em] text-[#FF4500] text-xs md:text-sm">BIGGER · JUICIER · HOTTER</div>
-            <h1 className={`bb-hero-title leading-[0.92] mt-3 ${isAr ? 'origin-right' : 'origin-left'}`} style={{ transform: 'rotate(-4deg)' }} dir="ltr">
+            <h1 className="bb-hero-title leading-[0.92] mt-3 origin-left" style={{ transform: 'rotate(-4deg)' }} dir="ltr">
               <span className="block text-white text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>THE FIRE</span>
               <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>IS COMING</span>
             </h1>
-            <p className="mt-5 font-bold text-base md:text-lg text-white/95" dir={isAr ? 'rtl' : 'ltr'}>مش مجرد برجر .. ده بحبح!</p>
+            <p className="mt-5 font-bold text-base md:text-lg text-white/95 text-left" dir="rtl">مش مجرد برجر .. ده بحبح!</p>
             <button onClick={scrollToMenu} dir={isAr ? 'rtl' : 'ltr'} className="mt-6 inline-flex items-center justify-center gap-3 bg-gradient-to-l from-[#FF4500] to-[#E03D00] hover:from-[#ff5a1f] hover:to-[#E03D00] text-white px-8 py-3.5 rounded-full font-black text-lg transition shadow-[0_12px_30px_rgba(255,69,0,0.45)] cursor-pointer active:scale-[0.98]">
               {lang === 'en' ? 'Order your food now' : 'اطلب اكلتك دلوقتي'}<span className="text-xl leading-none">→</span>
             </button>
-            <div className="mt-6 flex items-center gap-2 flex-wrap" dir={isAr ? 'rtl' : 'ltr'}>
-              <span className="text-xs font-bold text-white/75">{lang === 'en' ? 'Heat:' : 'الحرارة:'}</span>
-              {heats.map(h => (
-                <button key={h} onClick={() => setHomeHeat(h)} className={`px-4 py-2 rounded-full text-sm font-black border transition active:scale-95 ${homeHeat === h ? 'bg-[#FF4500] border-[#FF4500] text-white shadow-lg shadow-orange-500/30' : 'bg-black/35 border-white/40 text-white/90 backdrop-blur-sm hover:border-white/70'}`}>{heatLabel(h)}</button>
-              ))}
-            </div>
-            {minPrice > 0 && (
-              <div className="mt-4 inline-flex items-center gap-2 bg-white text-[#221410] font-black px-4 py-2 rounded-full text-sm shadow-lg">{lang === 'en' ? `Starts from ${minPrice} EGP` : `يبدأ من ${minPrice} ج`}</div>
-            )}
-            <div className="mt-8 flex items-center gap-4">
-              <button onClick={scrollToMenu} className="flex items-center gap-2 text-xs font-bold text-white/75 hover:text-white transition">
-                <span className="w-6 h-10 border-2 rounded-full flex justify-center pt-1.5 border-white/50"><span className="w-1 h-2 rounded-full animate-bounce bg-white/80" /></span>
-                {lang === 'en' ? 'Scroll Down' : 'انزل تحت'}
-              </button>
-              <div className="flex items-center gap-1.5" aria-hidden="true">
-                <span className="w-6 h-2 rounded-full bg-[#FF4500]" />
-                <span className="w-2 h-2 rounded-full bg-white/40" />
-                <span className="w-2 h-2 rounded-full bg-white/40" />
-              </div>
-            </div>
           </div>
         </div>
+
+        {/* منطقة البرجر على الموبايل: الصورة كاملة تحت النص، من غير أي كلام فوقها */}
+        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-clean.jpg)', backgroundPosition: '70% center' }} aria-hidden="true" />
       </section>
 
       {/* ===== الشريط الأحمر: BIGGER · JUICIER · HOTTER ===== */}
@@ -2172,8 +2153,8 @@ function App() {
       {!isStaffPage && (<style>{`
         .bb-app { --bb-bg: #FFF9F3; --bb-surface: #FFFFFF; --bb-surface2: #FFF1E6; --bb-text: #221410; --bb-muted: #7A6A5E; --bb-border: #F2E3D5; --bb-accent: #FF4500; --bb-accent-dark: #E03D00; --bb-wa: #25D366; background: var(--bb-bg); color: var(--bb-text); font-family: 'Cairo', system-ui, sans-serif; }
         .bb-app[data-theme="dark"] { --bb-bg: #0E0E0E; --bb-surface: #1A1A1A; --bb-surface2: #242424; --bb-text: #FFFFFF; --bb-muted: rgba(255,255,255,.62); --bb-border: rgba(255,255,255,.12); }
-        @font-face { font-family: 'Permanent Marker'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/permanentmarker/v16/Fh4uPib9Iyv2ucM6pGQMWimMp004La2Cfw.woff2) format('woff2'); }
-        .bb-hero-title { font-family: 'Permanent Marker', cursive; letter-spacing: 0.01em; }
+        @font-face { font-family: 'Permanent Marker'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/permanent-marker.woff2) format('woff2'); }
+        .bb-hero-title { font-family: 'Permanent Marker', cursive !important; font-style: normal !important; font-weight: 400; letter-spacing: 0.01em; }
         .bb-nav-link { display: inline-block; font-weight: 800; font-size: 16px; color: #6a5a5a; padding: 6px 2px; border: none; border-bottom: 3px solid transparent; background: none; cursor: pointer; font-family: inherit; white-space: nowrap; text-decoration: none; }
         .bb-nav-link:hover { color: #FF4500; }
         .bb-nav-link.active { color: #FF4500; border-bottom-color: #FF4500; }
@@ -2238,7 +2219,7 @@ function App() {
 
       <div className="flex-1">
         <Routes>
-          <Route path="/" element={<HomePage lang={lang} siteSettings={siteSettings} menuItems={menuItems} categories={categories} handleOpenItemDetails={handleOpenItemDetailsModal} menuRef={menuRef} cart={cart} setCart={setCart} theme={theme} homeHeat={homeHeat} setHomeHeat={setHomeHeat} offerItems={offerItems} storeStatus={storeStatus} minPrice={minPrice} />} />
+          <Route path="/" element={<HomePage lang={lang} siteSettings={siteSettings} menuItems={menuItems} categories={categories} handleOpenItemDetails={handleOpenItemDetailsModal} menuRef={menuRef} cart={cart} setCart={setCart} theme={theme} offerItems={offerItems} storeStatus={storeStatus} minPrice={minPrice} />} />
           <Route path="/menu" element={<MenuPage menuItems={menuItems} categories={categories} lang={lang} handleOpenItemDetails={handleOpenItemDetailsModal} cart={cart} setCart={setCart} storeStatus={storeStatus} />} />
           <Route path="/offers" element={<OffersPage menuItems={menuItems} lang={lang} handleOpenItemDetails={handleOpenItemDetailsModal} cart={cart} setCart={setCart} />} />
           <Route path="/secret-admin-dashboard" element={<Suspense fallback={<BahbahLoader />}><AdminDashboard menuItems={menuItems} categories={categories} siteSettings={siteSettings} lang={lang} fetchItems={fetchItems} fetchCategories={fetchCategories} fetchSettings={fetchSettings} /></Suspense>} />
