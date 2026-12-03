@@ -453,15 +453,14 @@ const BottomBar = ({ lang, cart, hasOffers }) => {
     { to: '/cart', label: lang === 'en' ? 'Cart' : 'السلة', icon: '🛒', badge: (cart || []).length },
   ];
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-50 bg-[var(--bb-surface)] border-t border-[var(--bb-border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
-      <div className="max-w-[720px] mx-auto grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
+    <nav className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[var(--bb-surface)] border-t border-[var(--bb-border)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className={`grid ${hasOffers ? 'grid-cols-5' : 'grid-cols-4'}`}>
         {tabs.map(tab => {
           const active = loc.pathname === tab.to;
           return (
-            <Link key={tab.to} to={tab.to} className={`relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-black transition ${active ? 'text-[var(--bb-accent)]' : 'text-[var(--bb-muted)]'}`}>
-              <span className="text-xl leading-none relative">{tab.icon}{tab.badge > 0 && <span className="absolute -top-1.5 -end-2.5 bg-[#FF4500] text-white text-[9px] w-4 h-4 flex items-center justify-center rounded-full font-black">{tab.badge}</span>}</span>
+            <Link key={tab.to} to={tab.to} className={`relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-black min-h-[56px] justify-center ${active ? 'text-[#FF4500]' : 'text-[var(--bb-muted)]'}`}>
+              <span className="text-xl leading-none relative">{tab.icon}{tab.badge > 0 && <span key={tab.badge} className="absolute -top-2 -right-2 bg-[#FF4500] text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center">{tab.badge}</span>}</span>
               {tab.label}
-              {active && <span className="absolute top-0 inset-x-6 h-0.5 bg-[var(--bb-accent)] rounded-full" />}
             </Link>
           );
         })}
@@ -492,65 +491,55 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
   const bestItems = smashItems.length > 0 ? smashItems : menuItems.slice(0, 4);
   const heats = ['Original', 'Hot', 'X Hot'];
   const heatLabel = (h) => lang === 'en' ? h : h === 'Original' ? 'عادي' : h === 'Hot' ? 'حار' : 'إكس حار';
-  const heroImg = siteSettings.heroImage || menuItems[0]?.image || '';
   const offers = offerItems || [];
+  const isAr = lang === 'ar';
 
   return (
     <div className="overflow-hidden">
-      {/* ===== HERO: نار داكنة في الوضع الداكن، أبيض نضيف في الوضع الفاتح ===== */}
-      <section className="relative overflow-hidden" style={isDark ? { background: '#0E0E0E' } : { background: 'var(--bb-bg)' }}>
-        {isDark && <div className="bb-hero-fire-bg absolute inset-0" aria-hidden="true" />}
-        {isDark && <div className="absolute inset-0 hidden md:block" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)' }} aria-hidden="true" />}
+      {/* ===== HERO: صورة نار كاملة العرض (نفس الشكل في الفاتح والداكن) ===== */}
+      <section className="relative overflow-hidden w-full" style={{ minHeight: '480px' }} dir={isAr ? 'rtl' : 'ltr'}>
+        {/* الخلفية: صورة البرجر النارية — كاملة العرض من غير كارت أو إطار */}
+        <div className="absolute inset-0 bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-clean.jpg)', backgroundPosition: 'right center' }} aria-hidden="true" />
+        {/* تدرج داكن على جهة النص بس (ديسكتوب) */}
+        <div className="absolute inset-0 hidden md:block" style={{ background: isDark
+          ? (isAr ? 'linear-gradient(to left, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)' : 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)')
+          : (isAr ? 'linear-gradient(to left, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))' : 'linear-gradient(to right, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))') }} aria-hidden="true" />
+        {/* تدرج سفلي للموبايل عشان النص يبان فوق الصورة */}
+        <div className="absolute inset-0 md:hidden" style={{ background: isDark ? 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.35) 55%, rgba(0,0,0,0.05) 85%)' : 'linear-gradient(to top, rgba(40,18,8,0.88) 0%, rgba(40,18,8,0.4) 55%, rgba(40,18,8,0.08) 85%)' }} aria-hidden="true" />
 
-        <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-10 md:pt-16 pb-8 md:pb-14 grid md:grid-cols-2 gap-8 items-center">
-          <div dir="ltr">
+        <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-14 md:pt-16 pb-10 md:pb-14 flex flex-col justify-end md:justify-center min-h-[480px] md:min-h-[520px]">
+          <div className="max-w-[640px]">
             <div className="font-black tracking-[0.3em] text-[#FF4500] text-xs md:text-sm">BIGGER · JUICIER · HOTTER</div>
-            <h1 className="bb-hero-title leading-[0.92] mt-3 origin-left" style={{ transform: 'rotate(-2deg)' }}>
-              <span className={`block text-[56px] sm:text-[76px] md:text-[92px] ${isDark ? 'text-white' : 'text-[#221410]'}`} style={{ textShadow: isDark ? '0 8px 24px rgba(0,0,0,0.9)' : 'none' }}>THE FIRE</span>
-              <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: isDark ? '0 8px 24px rgba(255,69,0,0.45)' : 'none' }}>IS COMING</span>
+            <h1 className={`bb-hero-title leading-[0.92] mt-3 ${isAr ? 'origin-right' : 'origin-left'}`} style={{ transform: 'rotate(-4deg)' }} dir="ltr">
+              <span className="block text-white text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>THE FIRE</span>
+              <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>IS COMING</span>
             </h1>
-            <div className={`mt-5 font-black text-2xl md:text-3xl ${isDark ? 'text-white' : 'text-[#221410]'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>النار وصلت</div>
-            <p className={`mt-1 font-bold text-base md:text-lg ${isDark ? 'text-white/90' : 'text-[#7A6A5E]'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>مش مجرد برجر .. ده بحبح!</p>
-            <button onClick={scrollToMenu} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="mt-6 inline-flex items-center justify-center gap-3 bg-gradient-to-l from-[#FF4500] to-[#E03D00] hover:from-[#ff5a1f] hover:to-[#E03D00] text-white px-8 py-3.5 rounded-full font-black text-lg transition shadow-[0_12px_30px_rgba(255,69,0,0.45)] cursor-pointer active:scale-[0.98]">
+            <p className="mt-5 font-bold text-base md:text-lg text-white/95" dir={isAr ? 'rtl' : 'ltr'}>مش مجرد برجر .. ده بحبح!</p>
+            <button onClick={scrollToMenu} dir={isAr ? 'rtl' : 'ltr'} className="mt-6 inline-flex items-center justify-center gap-3 bg-gradient-to-l from-[#FF4500] to-[#E03D00] hover:from-[#ff5a1f] hover:to-[#E03D00] text-white px-8 py-3.5 rounded-full font-black text-lg transition shadow-[0_12px_30px_rgba(255,69,0,0.45)] cursor-pointer active:scale-[0.98]">
               {lang === 'en' ? 'Order your food now' : 'اطلب اكلتك دلوقتي'}<span className="text-xl leading-none">→</span>
             </button>
-            <div className="mt-6 flex items-center gap-2 flex-wrap" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-              <span className={`text-xs font-bold ${isDark ? 'text-white/70' : 'text-[#7A6A5E]'}`}>{lang === 'en' ? 'Heat:' : 'الحرارة:'}</span>
+            <div className="mt-6 flex items-center gap-2 flex-wrap" dir={isAr ? 'rtl' : 'ltr'}>
+              <span className="text-xs font-bold text-white/75">{lang === 'en' ? 'Heat:' : 'الحرارة:'}</span>
               {heats.map(h => (
-                <button key={h} onClick={() => setHomeHeat(h)} className={`px-4 py-2 rounded-full text-sm font-black border transition active:scale-95 ${homeHeat === h ? 'bg-[#FF4500] border-[#FF4500] text-white shadow-lg shadow-orange-500/30' : isDark ? 'bg-white/10 border-white/25 text-white/85 hover:border-white/60' : 'bg-[var(--bb-surface)] border-[var(--bb-border)] text-[var(--bb-muted)] hover:border-[var(--bb-accent)]'}`}>{heatLabel(h)}</button>
+                <button key={h} onClick={() => setHomeHeat(h)} className={`px-4 py-2 rounded-full text-sm font-black border transition active:scale-95 ${homeHeat === h ? 'bg-[#FF4500] border-[#FF4500] text-white shadow-lg shadow-orange-500/30' : 'bg-black/35 border-white/40 text-white/90 backdrop-blur-sm hover:border-white/70'}`}>{heatLabel(h)}</button>
               ))}
             </div>
-            {minPrice > 0 && isDark && (
+            {minPrice > 0 && (
               <div className="mt-4 inline-flex items-center gap-2 bg-white text-[#221410] font-black px-4 py-2 rounded-full text-sm shadow-lg">{lang === 'en' ? `Starts from ${minPrice} EGP` : `يبدأ من ${minPrice} ج`}</div>
             )}
             <div className="mt-8 flex items-center gap-4">
-              <button onClick={scrollToMenu} className={`flex items-center gap-2 text-xs font-bold transition ${isDark ? 'text-white/70 hover:text-white' : 'text-[#7A6A5E] hover:text-[#221410]'}`}>
-                <span className={`w-6 h-10 border-2 rounded-full flex justify-center pt-1.5 ${isDark ? 'border-white/50' : 'border-black/30'}`}><span className={`w-1 h-2 rounded-full animate-bounce ${isDark ? 'bg-white/80' : 'bg-black/50'}`} /></span>
+              <button onClick={scrollToMenu} className="flex items-center gap-2 text-xs font-bold text-white/75 hover:text-white transition">
+                <span className="w-6 h-10 border-2 rounded-full flex justify-center pt-1.5 border-white/50"><span className="w-1 h-2 rounded-full animate-bounce bg-white/80" /></span>
                 {lang === 'en' ? 'Scroll Down' : 'انزل تحت'}
               </button>
               <div className="flex items-center gap-1.5" aria-hidden="true">
                 <span className="w-6 h-2 rounded-full bg-[#FF4500]" />
-                <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-white/40' : 'bg-black/20'}`} />
-                <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-white/40' : 'bg-black/20'}`} />
+                <span className="w-2 h-2 rounded-full bg-white/40" />
+                <span className="w-2 h-2 rounded-full bg-white/40" />
               </div>
             </div>
           </div>
-          {!isDark && (
-            <div className="relative">
-              <div className="rounded-[2rem] overflow-hidden shadow-2xl border border-[var(--bb-border)] aspect-[4/3] bg-[var(--bb-surface2)]">
-                {heroImg ? <img src={heroImg} alt="Bahbah Burger" className="w-full h-full object-cover" /> : null}
-              </div>
-              {minPrice > 0 && (
-                <div className="absolute -bottom-3 start-5 bg-[#FF4500] text-white font-black px-5 py-2.5 rounded-full text-base shadow-xl rotate-[-2deg]">{lang === 'en' ? `Starts from ${minPrice} EGP` : `يبدأ من ${minPrice} ج`}</div>
-              )}
-            </div>
-          )}
         </div>
-        {isDark && (
-          <div className="bb-hero-fire-img relative h-[240px]" aria-hidden="true">
-            <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, #0E0E0E 0%, transparent 45%), linear-gradient(to right, rgba(14,14,14,0.85) 0%, transparent 45%)' }} />
-          </div>
-        )}
       </section>
 
       {/* ===== الشريط الأحمر: BIGGER · JUICIER · HOTTER ===== */}
@@ -1987,11 +1976,19 @@ function App() {
   const storeStatus = useStoreStatus();
   // العروض الحقيقية بس: أصناف عليها خصم أكبر من صفر — لو مفيش، التاب والسكشن بيختفوا
   const offerItems = menuItems.filter(i => (i.discount || 0) > 0);
-  // أقل سعر في المنيو (سعر الأساس أو أول اختيار) — لشارة «يبدأ من» في الهيرو
+  // أقل سعر لبرجر السماش (المنتج الرئيسي في الهيرو) — «يبدأ من 175»
+  // سعر «من» لكل صنف = أقل سعر أساس موجب، أو أقل سعر اختيار في كل المجموعات
   const minPrice = (() => {
+    const smash = menuItems.filter(it => (it.category || '') === 'Smash Burger');
+    const pool = smash.length > 0 ? smash : menuItems;
     let m = 0;
-    menuItems.forEach(it => {
-      const b = it.price > 0 ? it.price : (it.modifierGroups?.[1]?.options?.[0]?.price || 0);
+    pool.forEach(it => {
+      const vals = [];
+      if ((it.price || 0) > 0) vals.push(it.price);
+      (it.modifierGroups || []).forEach(g => {
+        (g.options || []).forEach(o => { if ((o.price || 0) > 0) vals.push(o.price); });
+      });
+      const b = vals.length ? Math.min(...vals) : 0;
       if (b > 0 && (m === 0 || b < m)) m = b;
     });
     return m;
@@ -2175,11 +2172,11 @@ function App() {
       {!isStaffPage && (<style>{`
         .bb-app { --bb-bg: #FFF9F3; --bb-surface: #FFFFFF; --bb-surface2: #FFF1E6; --bb-text: #221410; --bb-muted: #7A6A5E; --bb-border: #F2E3D5; --bb-accent: #FF4500; --bb-accent-dark: #E03D00; --bb-wa: #25D366; background: var(--bb-bg); color: var(--bb-text); font-family: 'Cairo', system-ui, sans-serif; }
         .bb-app[data-theme="dark"] { --bb-bg: #0E0E0E; --bb-surface: #1A1A1A; --bb-surface2: #242424; --bb-text: #FFFFFF; --bb-muted: rgba(255,255,255,.62); --bb-border: rgba(255,255,255,.12); }
-        .bb-hero-title { font-family: 'Rubik Wet Paint', 'Permanent Marker', cursive; letter-spacing: 0.01em; }
-        .bb-hero-fire-bg { display: none; }
-        @media (min-width: 768px) { .bb-hero-fire-bg { display: block; background-image: url(/hero-fire-clean.jpg); background-size: cover; background-position: center; } }
-        .bb-hero-fire-img { display: none; }
-        @media (max-width: 767px) { .bb-hero-fire-img { display: block; background-image: url(/hero-fire-clean.jpg); background-size: cover; background-position: right center; } }
+        @font-face { font-family: 'Permanent Marker'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/permanentmarker/v16/Fh4uPib9Iyv2ucM6pGQMWimMp004La2Cfw.woff2) format('woff2'); }
+        .bb-hero-title { font-family: 'Permanent Marker', cursive; letter-spacing: 0.01em; }
+        .bb-nav-link { display: inline-block; font-weight: 800; font-size: 16px; color: #6a5a5a; padding: 6px 2px; border: none; border-bottom: 3px solid transparent; background: none; cursor: pointer; font-family: inherit; white-space: nowrap; text-decoration: none; }
+        .bb-nav-link:hover { color: #FF4500; }
+        .bb-nav-link.active { color: #FF4500; border-bottom-color: #FF4500; }
         @keyframes bahbah-marquee { from { transform: translateX(0); } to { transform: translateX(-25%); } }
         @keyframes anim-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes anim-pop { 0% { transform: scale(.55); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
@@ -2204,24 +2201,35 @@ function App() {
         .anim-chat-bubble { animation: anim-panel-in .35s ease both, anim-soft-pulse 2.8s ease-in-out 1.2s infinite; }
         @media (prefers-reduced-motion: reduce) { .anim-rise, .anim-pop, .anim-fade-in, .anim-sheet-in, .anim-panel-in, .anim-msg-in, .anim-chat-bubble { animation: none !important; } }
       `}</style>)}
-      {!isStaffPage && <nav className="sticky top-0 z-50 bg-[var(--bb-surface)]/95 backdrop-blur-md border-b border-[var(--bb-border)]">
-        <div className="max-w-[1200px] mx-auto h-[72px] px-4 md:px-8 flex items-center justify-between gap-3">
-          <Link to="/" className="shrink-0 flex items-center gap-2">
+      {!isStaffPage && <nav className="bg-[var(--bb-surface)] border-b border-[var(--bb-border)] sticky top-0 z-50 shadow-sm">
+        <div className="flex items-center justify-between px-3 sm:px-8 py-3">
+          <Link to="/" className="flex items-center gap-2 cursor-pointer select-none shrink-0">
             {siteSettings.logoImage ? <img src={siteSettings.logoImage} alt="Bahbah Burger" className="h-12 md:h-14 w-auto object-contain" /> : <span className="text-2xl font-black italic text-[var(--bb-text)]">Bahbah</span>}
             {storeStatus?.isOpen && storeStatus?.closeTime && <span className="hidden sm:inline-flex items-center gap-1.5 bg-green-500/15 text-[#22c55e] border border-green-500/30 text-[11px] font-black px-2.5 py-1 rounded-full whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />{lang === 'en' ? `Open till ${closeEn}` : `مفتوح لحد ${closeAr}`}</span>}
           </Link>
-          <div className="hidden md:flex items-center gap-8 text-sm font-black text-[var(--bb-text)]">
-            <Link to="/" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Home' : 'الرئيسية'}</Link>
-            <Link to="/menu" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Menu' : 'المنيو'}</Link>
-            {offerItems.length > 0 && <Link to="/offers" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'Offers' : 'العروض'}</Link>}
-            <Link to="/my-orders" className="py-7 hover:text-[var(--bb-accent)] transition">{lang === 'en' ? 'My Orders' : 'طلباتي'}</Link>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="text-xs font-black border border-[var(--bb-border)] text-[var(--bb-text)] px-3 py-1.5 rounded-full hover:border-[var(--bb-accent)] transition active:scale-95">{lang === 'ar' ? 'EN' : 'عربي'}</button>
-            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'} className="w-8 h-8 rounded-full border border-[var(--bb-border)] text-[var(--bb-text)] flex items-center justify-center hover:border-[var(--bb-accent)] transition active:scale-95">{theme === 'dark' ? '☀️' : '🌙'}</button>
-            <Link to="/cart" className="relative flex items-center gap-2 text-[var(--bb-text)] hover:text-[var(--bb-accent)] transition active:scale-95">
-              <span className="text-2xl">🛒</span>
-              <span key={cart.length} className="anim-pop absolute -top-2 -right-3 bg-[#FF4500] text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-black">{cart.length}</span>
+          <ul className="hidden md:flex items-center gap-9">
+            <li><Link to="/" className={`bb-nav-link${location.pathname === '/' ? ' active' : ''}`}>{lang === 'en' ? 'Home' : 'الرئيسية'}</Link></li>
+            <li><Link to="/menu" className={`bb-nav-link${location.pathname === '/menu' ? ' active' : ''}`}>{lang === 'en' ? 'Menu' : 'المنيو'}</Link></li>
+            {offerItems.length > 0 && <li><Link to="/offers" className={`bb-nav-link${location.pathname === '/offers' ? ' active' : ''}`}>{lang === 'en' ? 'Offers' : 'العروض'}</Link></li>}
+            <li><Link to="/my-orders" className={`bb-nav-link${location.pathname === '/my-orders' ? ' active' : ''}`}>{lang === 'en' ? 'My Orders' : 'طلباتي'}</Link></li>
+            <li><Link to="/cart" className={`bb-nav-link${location.pathname === '/cart' ? ' active' : ''}`}>{lang === 'en' ? 'Cart' : 'السلة'}</Link></li>
+          </ul>
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'} title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'} className="h-11 min-w-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 bg-[var(--bb-surface2)] text-[var(--bb-text)] border border-[var(--bb-border)] rounded-xl text-sm font-bold hover:border-[#FF4500] transition active:scale-95">
+              <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
+              <span className="hidden sm:inline">{theme === 'dark' ? 'فاتح' : 'داكن'}</span>
+            </button>
+            <button onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} className="h-11 px-2.5 sm:px-4 flex items-center justify-center bg-[var(--bb-surface2)] text-[var(--bb-text)] border border-[var(--bb-border)] rounded-xl text-xs sm:text-sm font-bold hover:border-[#FF4500] transition active:scale-95">
+              {lang === 'ar' ? 'EN' : 'عربي'}
+            </button>
+            <Link to="/my-orders" className="h-11 px-2.5 sm:px-4 flex items-center justify-center gap-1.5 bg-[var(--bb-surface2)] text-[var(--bb-text)] border border-[var(--bb-border)] rounded-xl text-xs sm:text-sm font-bold hover:border-[#FF4500] transition whitespace-nowrap active:scale-[0.97]">
+              <span aria-hidden="true">📋</span>
+              <span className="hidden sm:inline">{lang === 'en' ? 'My Orders' : 'طلباتي'}</span>
+            </Link>
+            <Link to="/cart" className="h-11 px-2.5 sm:px-4 flex items-center justify-center gap-2 bg-[#FF4500] text-white rounded-xl text-xs sm:text-sm font-bold hover:bg-[#E03D00] transition shadow active:scale-[0.97]">
+              <span aria-hidden="true">🛒</span>
+              <span className="hidden sm:inline">{lang === 'en' ? 'Cart' : 'السلة'}</span>
+              <span key={cart.length} className="bg-white/20 text-white px-2 py-0.5 rounded-full text-xs font-black anim-pop">{cart.length}</span>
             </Link>
           </div>
         </div>
