@@ -503,7 +503,7 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
           ? 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)'
           : 'linear-gradient(to right, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))' }} aria-hidden="true" />
         {/* صورة البرجر على الموبايل أول حاجة فوق، والنص تحتها */}
-        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-mobile.jpg)', backgroundPosition: 'center' }} aria-hidden="true" />
+        <div className="relative md:hidden h-[280px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-mobile.jpg)', backgroundPosition: 'center' }} aria-hidden="true" />
 
         <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-10 md:pt-16 pb-8 md:pb-14 flex flex-col md:justify-center md:min-h-[85vh] text-left">
           <div className="max-w-[640px]">
@@ -2041,7 +2041,7 @@ function App() {
   const [menuItems, setMenuItems] = useState(menuCache ? menuCache.items : []);
   const [categories, setCategories] = useState(menuCache && Array.isArray(menuCache.categories) ? menuCache.categories : []);
   const [siteSettings, setSiteSettings] = useState(menuCache && menuCache.settings ? menuCache.settings : { heroImage: '', heroTitleAr: '', heroTitleEn: '', logoImage: '' });
-  const [lang, setLang] = useState(() => { try { const s = localStorage.getItem('bahbah-lang'); if (s === 'ar' || s === 'en') return s; } catch (e) {} return 'ar'; });
+  const [lang, setLang] = useState(() => { try { const s = localStorage.getItem('bahbah-lang'); if (s === 'ar' || s === 'en') return s; } catch (e) {} return 'en'; });
   const [theme, setTheme] = useState(() => { try { const s = localStorage.getItem('bahbah-theme'); if (s === 'dark' || s === 'light') return s; } catch (e) {} return (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; });
   const [homeHeat, setHomeHeat] = useState('Original');
   const [logoClicks, setLogoClicks] = useState(0);
