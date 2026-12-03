@@ -2153,8 +2153,8 @@ function App() {
       {!isStaffPage && (<style>{`
         .bb-app { --bb-bg: #FFF9F3; --bb-surface: #FFFFFF; --bb-surface2: #FFF1E6; --bb-text: #221410; --bb-muted: #7A6A5E; --bb-border: #F2E3D5; --bb-accent: #FF4500; --bb-accent-dark: #E03D00; --bb-wa: #25D366; background: var(--bb-bg); color: var(--bb-text); font-family: 'Cairo', system-ui, sans-serif; }
         .bb-app[data-theme="dark"] { --bb-bg: #0E0E0E; --bb-surface: #1A1A1A; --bb-surface2: #242424; --bb-text: #FFFFFF; --bb-muted: rgba(255,255,255,.62); --bb-border: rgba(255,255,255,.12); }
-        @font-face { font-family: 'Permanent Marker'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/permanent-marker.woff2) format('woff2'); }
-        .bb-hero-title { font-family: 'Permanent Marker', cursive !important; font-style: normal !important; font-weight: 400; letter-spacing: 0.01em; }
+        @font-face { font-family: 'Rubik Wet Paint'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/rubik-wet-paint.woff2) format('woff2'); }
+        .bb-hero-title { font-family: 'Rubik Wet Paint', cursive !important; font-style: normal !important; font-weight: 400; letter-spacing: 0.01em; }
         .bb-nav-link { display: inline-block; font-weight: 800; font-size: 16px; color: #6a5a5a; padding: 6px 2px; border: none; border-bottom: 3px solid transparent; background: none; cursor: pointer; font-family: inherit; white-space: nowrap; text-decoration: none; }
         .bb-nav-link:hover { color: #FF4500; }
         .bb-nav-link.active { color: #FF4500; border-bottom-color: #FF4500; }
