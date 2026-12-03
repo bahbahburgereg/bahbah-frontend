@@ -502,8 +502,8 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
         <div className="absolute inset-0 hidden md:block" style={{ background: isDark
           ? 'linear-gradient(to right, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.62) 45%, rgba(0,0,0,0.05) 78%)'
           : 'linear-gradient(to right, rgba(40,18,8,0.85) 0%, rgba(40,18,8,0.55) 45%, rgba(40,18,8,0.15) 78%), linear-gradient(rgba(40,18,8,0.25), rgba(40,18,8,0.25))' }} aria-hidden="true" />
-        {/* تدرج داكن من فوق على الموبايل عشان النص يبان */}
-        <div className="absolute inset-x-0 top-0 h-[55%] md:hidden" style={{ background: 'linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.15) 60%, transparent 100%)' }} aria-hidden="true" />
+        {/* صورة البرجر على الموبايل أول حاجة فوق، والنص تحتها */}
+        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-mobile.jpg)', backgroundPosition: 'center' }} aria-hidden="true" />
 
         <div className="relative z-10 w-full max-w-[1200px] mx-auto px-5 md:px-10 pt-10 md:pt-16 pb-8 md:pb-14 flex flex-col md:justify-center md:min-h-[85vh] text-left">
           <div className="max-w-[640px]">
@@ -518,9 +518,6 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
             </button>
           </div>
         </div>
-
-        {/* منطقة البرجر على الموبايل: الصورة كاملة تحت النص، من غير أي كلام فوقها */}
-        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-mobile.jpg)', backgroundPosition: 'center' }} aria-hidden="true" />
       </section>
 
       {/* ===== الشريط الأحمر: BIGGER · JUICIER · HOTTER ===== */}
