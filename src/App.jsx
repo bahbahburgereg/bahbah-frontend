@@ -520,7 +520,7 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
         </div>
 
         {/* منطقة البرجر على الموبايل: الصورة كاملة تحت النص، من غير أي كلام فوقها */}
-        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-clean.jpg)', backgroundPosition: '70% center' }} aria-hidden="true" />
+        <div className="relative md:hidden h-[340px] bg-cover bg-no-repeat" style={{ backgroundImage: 'url(/hero-fire-mobile.jpg)', backgroundPosition: 'center' }} aria-hidden="true" />
       </section>
 
       {/* ===== الشريط الأحمر: BIGGER · JUICIER · HOTTER ===== */}
@@ -713,6 +713,77 @@ const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, se
 
 const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   const t = translations[lang];
+  // نصوص السلة بالعربي والإنجليزي (المشترك منها في translations، والباقي هنا)
+  const ct = {
+    ar: {
+      receipt: 'فاتورتك', address: 'مول الجوهرة، مدينة الشروق',
+      itemsTitle: 'محتويات السلة', addMore: 'يضيفها؟',
+      subtotal: 'المجموع', delivery: 'التوصيل', discount: 'الخصم', grandTotal: 'الإجمالي',
+      eta: 'وقت التوصيل المتوقع', etaNote: 'الكاشير بيأكد معك على التليفون',
+      etaZoneNote: 'الوقت التقريبي حسب المنطقة — هيتحدد لما تختار منطقتك.',
+      deliveryInfo: 'بيانات التوصيل والاستلام',
+      deliveryType: '🛵 توصيل دليفري', pickupType: '🏪 استلام من الفرع',
+      phone: 'رقم التليفون (11 رقم) *', phoneFake: 'الرقم ده شكله مش حقيقي، اكتب رقمك الصح.',
+      phonePrefix: 'لازم يبدأ بـ 010 أو 011 أو 012 أو 015.',
+      phoneVerify: 'أول مرة؟ الكاشير هيتصل لتأكيد الرقم، وبعدها بياناتك هتتحفظ للطلبات الجاية.',
+      phoneWelcome: (n) => `✅ أهلاً بيك تاني${n ? ` يا ${n}` : ''}! جبنالك بياناتك المحفوظة.`,
+      pin: 'رقم سري (4 أرقام) — اختياري', pinPh: 'مثال: 4826',
+      pinHint: 'اختياري — احفظ بياناتك وطلباتك، وادخل بيه المرة الجاية من صفحة «طلباتي». لو رقمك له رقم سري من قبل، اكتبه هو هو.',
+      loggedIn: '✅ انت مسجّل دخولك — بياناتك المحفوظة هتتملي تلقائياً.',
+      name: 'الاسم الكامل *', zone: 'منطقة التوصيل *',
+      savedAddresses: 'عناويني المحفوظة', newAddress: '➕ عنوان جديد',
+      addressLabel: 'نوع العنوان (اختياري — عشان يتحفظ عندك للمرة الجاية)',
+      address: 'العنوان بالتفصيل *',
+      locBtn: '📍 ضيف موقعي على الخريطة (اختياري)', locBusy: '⏳ بنحدد موقعك...',
+      locSet: '📍 تم تحديد موقعك ✅ (اضغط للمعاينة)', locClear: 'مسح',
+      locHint: 'بيساعد السواق يوصلك أسرع، ومش لازم.',
+      promoPh: 'عندك كود خصم؟', apply: 'تطبيق', cancelCode: 'إلغاء الكود',
+      promoApplied: (code, amt) => `🏷️ كود ${code}: -${amt} ج.م`,
+      loyaltyHas: (n) => `⭐ عندك ${n} نقطة (كل 100 نقطة = خصم 10 ج)`,
+      loyaltyNone: 'من غير استبدال نقاط',
+      loyaltyOpt: (n) => `استبدل ${n * 100} نقطة = خصم ${n * 10} ج.م`,
+      loyaltyDiscount: (amt) => `خصم النقاط: -${amt} ج.م`,
+      loyaltySoon: (n) => `⭐ عندك ${n} نقطة — لما توصل 100 نقطة تقدر تستبدلهم بخصم 10 ج.`,
+      perUnit: (p) => `(${p} ج للواحد)`,
+      notesPh: 'ملاحظات للصنف (مثال: من غير بصل)',
+      remove: 'حذف الصنف',
+      cur: 'ج.م', curShort: 'ج', curWord: 'جنيه', min: 'دقيقة',
+    },
+    en: {
+      receipt: 'Your receipt', address: 'Al Jawhara Mall, El Shorouk City',
+      itemsTitle: 'Your cart', addMore: 'Add more?',
+      subtotal: 'Subtotal', delivery: 'Delivery', discount: 'Discount', grandTotal: 'Grand total',
+      eta: 'Estimated delivery time', etaNote: 'The cashier will confirm with you by phone',
+      etaZoneNote: 'Estimated time depends on your zone — set once you pick it.',
+      deliveryInfo: 'Delivery & pickup details',
+      deliveryType: '🛵 Delivery', pickupType: '🏪 Pickup from branch',
+      phone: 'Phone number (11 digits) *', phoneFake: 'This number looks fake — enter your real number.',
+      phonePrefix: 'Must start with 010, 011, 012 or 015.',
+      phoneVerify: 'First time? The cashier will call to verify the number, then your details are saved for next orders.',
+      phoneWelcome: (n) => `✅ Welcome back${n ? `, ${n}` : ''}! We filled in your saved details.`,
+      pin: 'PIN (4 digits) — optional', pinPh: 'e.g. 4826',
+      pinHint: 'Optional — save your details and orders, and log in next time from "My orders". If your number already has a PIN, enter the same one.',
+      loggedIn: '✅ You are logged in — your saved details will fill in automatically.',
+      name: 'Full name *', zone: 'Delivery zone *',
+      savedAddresses: 'My saved addresses', newAddress: '➕ New address',
+      addressLabel: 'Address type (optional — saved for next time)',
+      address: 'Address in detail *',
+      locBtn: '📍 Add my location on the map (optional)', locBusy: '⏳ Locating you...',
+      locSet: '📍 Your location is set ✅ (tap to preview)', locClear: 'Clear',
+      locHint: 'Helps the driver reach you faster — optional.',
+      promoPh: 'Have a discount code?', apply: 'Apply', cancelCode: 'Remove code',
+      promoApplied: (code, amt) => `🏷️ Code ${code}: -${amt} EGP`,
+      loyaltyHas: (n) => `⭐ You have ${n} points (every 100 points = 10 EGP off)`,
+      loyaltyNone: 'No points redemption',
+      loyaltyOpt: (n) => `Redeem ${n * 100} points = ${n * 10} EGP off`,
+      loyaltyDiscount: (amt) => `Points discount: -${amt} EGP`,
+      loyaltySoon: (n) => `⭐ You have ${n} points — reach 100 points to redeem 10 EGP off.`,
+      perUnit: (p) => `(${p} EGP each)`,
+      notesPh: 'Item notes (e.g. no onions)',
+      remove: 'Remove item',
+      cur: 'EGP', curShort: 'EGP', curWord: 'EGP', min: 'min',
+    },
+  }[lang];
   const itemsTotal = cart.reduce((sum, item) => sum + item.price, 0);
   const [orderType, setOrderType] = useState('delivery');
   const [deliveryZones, setDeliveryZones] = useState([]);
@@ -863,6 +934,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     const list = drinks.length > 0 ? drinks : [...pool].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
     return list.slice(0, 3);
   })();
+  // سعر «من» للاقتراحات — نفس حساب كروت الأصناف (سعر الأساس، أو أول اختيار في مجموعة المقاسات)
+  const fromPriceOf = (it) => getDiscountedPrice(it.price > 0 ? it.price : (it.modifierGroups?.[1]?.options?.[0]?.price || 0), it.discount);
   const addSuggestion = (item) => {
     const groups = groupsOfItem(item);
     const legacySized = !(Array.isArray(item.modifierGroups) && item.modifierGroups.length > 0) && Array.isArray(item.sizes) && item.sizes.length > 0;
@@ -1041,172 +1114,194 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   }
 
   return (
-    <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
-      <h2 className="text-3xl font-black text-[var(--bb-accent)] mb-8 border-b border-[var(--bb-border)] pb-4">{t.cart}</h2>
-      {reorderNotice && <div className="bg-amber-500/10 border border-amber-500/50 text-amber-300 rounded-2xl p-4 text-sm font-bold mb-6 flex items-start justify-between gap-3"><span>{reorderNotice}</span><button type="button" onClick={() => setReorderNotice('')} className="text-amber-300 underline shrink-0">✕</button></div>}
+    <section className="px-4 sm:px-6 py-8 min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
+      <h2 className="text-3xl font-black text-center text-[var(--bb-accent)] mb-5">{t.cart}</h2>
+      {reorderNotice && <div className="max-w-[560px] mx-auto bg-amber-500/10 border border-amber-500/50 text-amber-600 rounded-2xl p-4 text-sm font-bold mb-5 flex items-start justify-between gap-3"><span>{reorderNotice}</span><button type="button" onClick={() => setReorderNotice('')} className="underline shrink-0">✕</button></div>}
       {cart.length === 0 ? (
-        <div className="border border-[var(--bb-border)] bg-[var(--bb-surface)] rounded-[2.5rem] p-10 sm:p-16 text-center">
-          <div className="text-6xl mb-4">🛒</div>
+        <div className="max-w-[560px] mx-auto bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-[2rem] shadow-xl px-6 py-10 text-center">
+          <div className="text-2xl font-black italic text-[#FF4500]">BAHBAH BURGER</div>
+          <div className="text-[11px] font-bold tracking-[0.28em] text-[var(--bb-muted)] mt-1 pb-4 border-b border-dashed border-[var(--bb-border)]">BEEF • CHICKEN • NASHVILLE</div>
+          <div className="text-6xl mt-8 mb-4">🛒</div>
           <h2 className="text-2xl font-bold text-[var(--bb-muted)] mb-6">{t.emptyCart}</h2>
           <Link to="/menu" className="inline-block bg-[#FF4500] hover:bg-[#E03D00] text-white font-black text-lg px-10 py-4 rounded-2xl transition active:scale-[0.98] shadow-lg shadow-orange-500/30">{t.orderNow}</Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)]">
-            <div className="text-center border-b border-dashed border-[var(--bb-border)] pb-4 mb-6">
-              <div className="text-2xl font-black italic text-[var(--bb-accent)]">BAHBAH BURGER</div>
-              <div className="text-xs font-bold text-[var(--bb-muted)] mt-1">{lang === 'en' ? 'Al Jawhara Mall, El Shorouk City' : 'مول الجوهرة، مدينة الشروق'}</div>
-              <div className="text-xs font-bold text-[var(--bb-muted)] mt-1">🧾 {lang === 'en' ? 'Your receipt' : 'فاتورتك'}</div>
-            </div>
-            <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-6">{lang === 'en' ? 'Your cart' : 'محتويات السلة'} ({cart.length})</h3>
-            <div className="space-y-4 max-h-[320px] overflow-y-auto pr-2">
-              {groupedCart.map((g) => {
-                const item = g.item;
-                return (
-                  <div key={g.key} className="flex justify-between items-start border-b border-[var(--bb-border)] pb-4">
-                    <div className="flex-1">
-                      <h4 className="text-base font-bold text-[var(--bb-text)]">{g.qty > 1 && <span className="text-[#FF4500] font-black ml-1">{g.qty}×</span>} {itemNameAr(item, lang)}</h4>
-                      {item.modifiersInfo && item.modifiersInfo.map((mod, idx) => (<p key={idx} className="text-xs text-[var(--bb-muted)]">- {localizeModifierOption(mod, lang)}</p>))}
-                      {item.notes && <p className="text-xs text-[var(--bb-accent)] mt-1">📝 {item.notes}</p>}
-                      <input key={g.key + ':notes'} defaultValue={item.notes || ''} onBlur={(e) => { const v = e.target.value.slice(0, 300); if (v !== (item.notes || '')) setCart(prev => prev.map(ci => g.ids.includes(ci.cartId) ? { ...ci, notes: v } : ci)); }} placeholder="ملاحظات للصنف (مثال: من غير بصل)" className="w-full mt-1 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-lg px-2 py-1.5 text-[var(--bb-text)] text-xs" />
-                      <p className="text-[var(--bb-accent)] font-bold text-sm mt-1">
-                        {item.price * g.qty} ج{g.qty > 1 && <span className="text-[var(--bb-muted)] font-normal text-xs"> ({item.price} ج للواحد)</span>}
-                      </p>
-                      <div className="inline-flex items-center border border-[#FF4500]/60 mt-2 rounded-lg overflow-hidden">
-                        <button type="button" onClick={() => removeOne(g)} className="w-8 h-8 text-lg font-black hover:bg-[#FF4500] transition active:scale-90">−</button>
-                        <span className="min-w-[2rem] text-center font-black text-sm">{g.qty}</span>
-                        <button type="button" onClick={() => addOneMore(g)} className="w-8 h-8 text-lg font-black hover:bg-[#FF4500] transition active:scale-90">+</button>
-                      </div>
-                    </div>
-                    <button onClick={() => removeGroup(g)} className="text-red-400 bg-red-500/10 px-3 py-2 rounded-xl text-xs font-bold ml-3">❌</button>
+        <div className="max-w-[560px] mx-auto bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-[2rem] shadow-xl px-5 sm:px-7 py-6">
+          {/* ===== رأس الإيصال ===== */}
+          <div className="text-center pb-4 border-b border-dashed border-[var(--bb-border)]">
+            <div className="text-2xl font-black italic text-[#FF4500]">BAHBAH BURGER</div>
+            <div className="text-[11px] font-bold tracking-[0.28em] text-[var(--bb-muted)] mt-1">BEEF • CHICKEN • NASHVILLE</div>
+          </div>
+
+          {/* ===== الأصناف ===== */}
+          <h3 className="text-base font-black text-[var(--bb-accent)] mt-5 mb-1">{ct.itemsTitle} ({cart.length})</h3>
+          <div>
+            {groupedCart.map((g) => {
+              const item = g.item;
+              return (
+                <div key={g.key} className="py-4 border-b border-dashed border-[var(--bb-border)] last:border-b-0">
+                  <div className="flex justify-between items-start gap-3">
+                    <h4 className="text-base font-bold text-[var(--bb-text)] min-w-0 flex-1"><span className="text-[#FF4500] font-black">{g.qty}- </span>{itemNameAr(item, lang)}</h4>
+                    <span className="font-black text-[var(--bb-accent)] whitespace-nowrap shrink-0">{item.price * g.qty} {ct.curShort}</span>
                   </div>
-                );
-              })}
-            </div>
-            {suggestions.length > 0 && (
-              <div className="mt-6 pt-4 border-t border-[var(--bb-border)]">
-                <h4 className="text-base font-bold text-[var(--bb-accent)] mb-3">كمّل طلبك؟ 🥤</h4>
-                <div className="space-y-2">
-                  {suggestions.map((sug) => (
-                    <div key={sug._id} className="flex items-center justify-between gap-2 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl px-3 py-2">
-                      <div><p className="text-sm font-bold text-[var(--bb-text)]">{itemNameAr(sug, lang)}</p><p className="text-xs text-[var(--bb-accent)] font-bold">{getDiscountedPrice(sug.price, sug.discount)} ج.م</p></div>
-                      <button type="button" onClick={() => addSuggestion(sug)} className="bg-[#FF4500] text-white text-xs font-black px-3 py-2 rounded-xl shrink-0">➕ ضيف</button>
+                  {item.modifiersInfo && item.modifiersInfo.map((mod, idx) => (<p key={idx} className="text-xs text-[var(--bb-muted)] mt-1">- {localizeModifierOption(mod, lang)}</p>))}
+                  {item.notes && <p className="text-xs text-[var(--bb-accent)] mt-1">📝 {item.notes}</p>}
+                  <input key={g.key + ':notes'} defaultValue={item.notes || ''} onBlur={(e) => { const v = e.target.value.slice(0, 300); if (v !== (item.notes || '')) setCart(prev => prev.map(ci => g.ids.includes(ci.cartId) ? { ...ci, notes: v } : ci)); }} placeholder={ct.notesPh} className="w-full mt-2 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-lg px-2 py-2 text-[var(--bb-text)] text-xs" />
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <div className="inline-flex items-center border border-[#FF4500]/60 rounded-full overflow-hidden">
+                      <button type="button" onClick={() => removeOne(g)} aria-label="−" className="w-10 h-10 text-lg font-black hover:bg-[#FF4500] hover:text-white transition active:scale-90">−</button>
+                      <span className="min-w-[2rem] text-center font-black text-sm">{g.qty}</span>
+                      <button type="button" onClick={() => addOneMore(g)} aria-label="+" className="w-10 h-10 text-lg font-black hover:bg-[#FF4500] hover:text-white transition active:scale-90">+</button>
                     </div>
-                  ))}
+                    {g.qty > 1 && <span className="text-xs text-[var(--bb-muted)]">{ct.perUnit(item.price)}</span>}
+                    <button type="button" onClick={() => removeGroup(g)} aria-label={ct.remove} className="w-10 h-10 rounded-full bg-red-500/10 text-red-400 text-xl font-black flex items-center justify-center shrink-0">×</button>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+
+          {/* ===== يضيفها؟ — اقتراحات من المنيو الحقيقي ===== */}
+          {suggestions.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-dashed border-[var(--bb-border)]">
+              <h4 className="text-base font-black text-[var(--bb-accent)] mb-3">{ct.addMore}</h4>
+              <div className="grid grid-cols-3 gap-2">
+                {suggestions.map((sug) => (
+                  <button key={sug._id} type="button" onClick={() => addSuggestion(sug)} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] hover:border-[#FF4500] rounded-2xl px-2 py-3 text-center transition active:scale-95">
+                    <span className="block text-xs font-bold text-[var(--bb-text)] leading-snug min-h-[2rem]">{itemNameAr(sug, lang)}</span>
+                    <span className="block text-sm font-black text-[#FF4500] mt-1">+{fromPriceOf(sug)} {ct.curShort}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ===== الحساب ===== */}
+          <div className="mt-5 pt-4 border-t border-dashed border-[var(--bb-border)] space-y-2 text-sm">
+            <div className="flex justify-between"><span className="text-[var(--bb-muted)] font-bold">{ct.subtotal}</span><span className="font-black text-[var(--bb-text)]">{itemsTotal} {ct.cur}</span></div>
+            <div className="flex justify-between"><span className="text-[var(--bb-muted)] font-bold">{ct.delivery}</span><span className="font-black text-[var(--bb-accent)]">{deliveryFee} {ct.cur}</span></div>
+            {orderDiscount > 0 && <div className="flex justify-between"><span className="text-green-500 font-bold">{ct.discount}</span><span className="font-black text-green-500">-{orderDiscount} {ct.cur}</span></div>}
+            {orderType === 'delivery' && deliveryEta && <div className="flex justify-between"><span className="text-[var(--bb-muted)] font-bold">⏱️ {ct.eta}</span><span className="font-bold text-green-500">{deliveryEta.low === deliveryEta.high ? `${deliveryEta.low} ${ct.min}` : `${deliveryEta.low}–${deliveryEta.high} ${ct.min}`}</span></div>}
+            {orderType === 'delivery' && deliveryEta && <p className="text-[11px] text-[var(--bb-muted)]">⏱️ {ct.etaNote}</p>}
+            {orderType === 'delivery' && !selectedZone && <p className="text-[11px] text-[var(--bb-muted)]">{ct.etaZoneNote}</p>}
+          </div>
+
+          {/* ===== كود الخصم + النقاط ===== */}
+          <div className="pt-4 mt-4 border-t border-dashed border-[var(--bb-border)] space-y-2">
+            {promoApplied ? (
+              <div className="flex justify-between items-center"><span className="text-green-500 font-bold text-sm">{ct.promoApplied(promoApplied.code, promoDiscount)}</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-[var(--bb-muted)] underline">{ct.cancelCode}</button></div>
+            ) : (
+              <div>
+                <div className="flex gap-2">
+                  <input value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} placeholder={ct.promoPh} className="flex-1 min-w-0 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2.5 text-[var(--bb-text)] text-sm" dir="ltr" />
+                  <button type="button" onClick={applyPromo} disabled={promoBusy || loyaltyBlocks > 0} className="bg-[var(--bb-accent)] text-white px-4 rounded-xl text-sm font-black disabled:opacity-50 shrink-0">{ct.apply}</button>
+                </div>
+                {promoMsg && <p className="text-[11px] mt-1 text-amber-600">{promoMsg}</p>}
               </div>
             )}
-            <div className="mt-6 pt-4 border-t border-[var(--bb-border)] space-y-2 text-sm text-[var(--bb-muted)]">
-              <div className="flex justify-between"><span>سعر الأصناف:</span><span className="font-bold text-[var(--bb-text)]">{itemsTotal} ج.م</span></div>
-              {orderType === 'delivery' && <div className="flex justify-between"><span>سعر التوصيل:</span><span className="font-bold text-[var(--bb-accent)]">{deliveryFee} ج.م</span></div>}
-              {orderType === 'delivery' && deliveryEta && <div className="flex justify-between"><span>⏱️ وقت التوصيل المتوقع:</span><span className="font-bold text-green-400">{deliveryEta.low === deliveryEta.high ? `${deliveryEta.low} دقيقة` : `${deliveryEta.low}–${deliveryEta.high} دقيقة`}</span></div>}
-              {orderType === 'delivery' && !selectedZone && <p className="text-[11px] text-[var(--bb-muted)]">الوقت التقريبي حسب المنطقة — هيتحدد لما تختار منطقتك.</p>}
-            </div>
-            <div className="pt-3 mt-2 border-t border-[var(--bb-border)] space-y-2">
-              {promoApplied ? (
-                <div className="flex justify-between items-center"><span className="text-green-400 font-bold text-sm">🏷️ كود {promoApplied.code}: -{promoDiscount} ج.م</span><button type="button" onClick={() => { setPromoApplied(null); setPromoMsg(''); }} className="text-xs text-[var(--bb-muted)] underline">إلغاء الكود</button></div>
-              ) : (
-                <div>
-                  <div className="flex gap-2">
-                    <input value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20))} placeholder="عندك كود خصم؟" className="flex-1 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2 text-[var(--bb-text)] text-sm" dir="ltr" />
-                    <button type="button" onClick={applyPromo} disabled={promoBusy || loyaltyBlocks > 0} className="bg-[var(--bb-accent)] text-black px-4 rounded-xl text-sm font-black disabled:opacity-50">تطبيق</button>
-                  </div>
-                  {promoMsg && <p className="text-[11px] mt-1 text-amber-300">{promoMsg}</p>}
+            {isLoggedInCustomer && loyaltyBalance >= 100 && !promoApplied && (
+              <div>
+                <p className="text-xs text-[var(--bb-accent)] font-bold">{ct.loyaltyHas(loyaltyBalance)}</p>
+                <div className="flex gap-2 items-center mt-1">
+                  <select value={loyaltyBlocks} onChange={(e) => setLoyaltyBlocks(Number(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2.5 text-[var(--bb-text)] text-sm">
+                    <option value={0}>{ct.loyaltyNone}</option>
+                    {Array.from({ length: maxLoyaltyBlocks }, (_, i) => i + 1).map(n => (<option key={n} value={n}>{ct.loyaltyOpt(n)}</option>))}
+                  </select>
                 </div>
-              )}
-              {isLoggedInCustomer && loyaltyBalance >= 100 && !promoApplied && (
-                <div>
-                  <p className="text-xs text-[var(--bb-accent)] font-bold">⭐ عندك {loyaltyBalance} نقطة (كل 100 نقطة = خصم 10 ج)</p>
-                  <div className="flex gap-2 items-center mt-1">
-                    <select value={loyaltyBlocks} onChange={(e) => setLoyaltyBlocks(Number(e.target.value))} className="bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl px-3 py-2 text-[var(--bb-text)] text-sm">
-                      <option value={0}>من غير استبدال نقاط</option>
-                      {Array.from({ length: maxLoyaltyBlocks }, (_, i) => i + 1).map(n => (<option key={n} value={n}>استبدل {n * 100} نقطة = خصم {n * 10} ج.م</option>))}
-                    </select>
-                  </div>
-                  {loyaltyDiscount > 0 && <p className="text-xs text-green-400 font-bold mt-1">خصم النقاط: -{loyaltyDiscount} ج.م</p>}
-                </div>
-              )}
-              {isLoggedInCustomer && loyaltyBalance > 0 && loyaltyBalance < 100 && <p className="text-[11px] text-[var(--bb-muted)]">⭐ عندك {loyaltyBalance} نقطة — لما توصل 100 نقطة تقدر تستبدلهم بخصم 10 ج.</p>}
-            </div>
-            {orderDiscount > 0 && <div className="flex justify-between"><span>الخصم:</span><span className="font-bold text-green-400">-{orderDiscount} ج.م</span></div>}
-            <div className="mt-4 pt-4 border-t-2 border-[#FF4500] flex justify-between items-center"><span className="text-lg font-bold">{t.total}</span><span className="text-2xl font-black text-[var(--bb-accent)]">{finalTotal} جنيه</span></div>
-          </div>
-          <div className="bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)] flex flex-col justify-between">
-            <div className="space-y-4">
-              <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-2">بيانات التوصيل والاستلام</h3>
-              <div className="grid grid-cols-2 gap-3 mb-2">
-                <button type="button" onClick={() => setOrderType('delivery')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'delivery' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border border-[var(--bb-border)]'}`}>🛵 توصيل دليفري</button>
-                <button type="button" onClick={() => setOrderType('pickup')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'pickup' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border border-[var(--bb-border)]'}`}>🏪 استلام من الفرع</button>
+                {loyaltyDiscount > 0 && <p className="text-xs text-green-500 font-bold mt-1">{ct.loyaltyDiscount(loyaltyDiscount)}</p>}
               </div>
-              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم التليفون (11 رقم) *</label><input type="text" inputMode="numeric" maxLength="11" autoComplete="tel" value={customerPhone} onChange={(e) => setCustomerPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
-                {customerPhone.length === 11 && isFakeEgPhone(customerPhone) && <p className="text-xs text-red-400 mt-1">الرقم ده شكله مش حقيقي، اكتب رقمك الصح.</p>}
-                {customerPhone.length === 11 && !isEgMobile(customerPhone) && <p className="text-xs text-red-400 mt-1">لازم يبدأ بـ 010 أو 011 أو 012 أو 015.</p>}
-                {customerPhone.length === 11 && isEgMobile(customerPhone) && !isFakeEgPhone(customerPhone) && phoneInfo?.needsCallVerification && <p className="text-xs text-amber-300 mt-1">أول مرة؟ الكاشير هيتصل لتأكيد الرقم، وبعدها بياناتك هتتحفظ للطلبات الجاية.</p>}
-                {phoneInfo?.name && <p className="text-xs text-green-400 mt-1">✅ أهلاً بيك تاني{phoneInfo.name ? ` يا ${phoneInfo.name}` : ''}! جبنالك بياناتك المحفوظة.</p>}
+            )}
+            {isLoggedInCustomer && loyaltyBalance > 0 && loyaltyBalance < 100 && <p className="text-[11px] text-[var(--bb-muted)]">{ct.loyaltySoon(loyaltyBalance)}</p>}
+          </div>
+
+          {/* ===== الإجمالي ===== */}
+          <div className="mt-4 pt-4 border-t-2 border-[#FF4500] flex justify-between items-center flex-wrap gap-2"><span className="text-lg font-black">{ct.grandTotal}</span><span className="text-3xl font-black text-[#FF4500] whitespace-nowrap">{finalTotal} {ct.curWord}</span></div>
+
+          {/* ===== بيانات التوصيل والاستلام ===== */}
+          <div className="mt-6 pt-5 border-t border-dashed border-[var(--bb-border)]">
+            <h3 className="text-base font-black text-[var(--bb-accent)] mb-3">{ct.deliveryInfo}</h3>
+            <div className="grid grid-cols-2 gap-3 mb-4">
+              <button type="button" onClick={() => setOrderType('delivery')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'delivery' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{ct.deliveryType}</button>
+              <button type="button" onClick={() => setOrderType('pickup')} className={`py-4 rounded-2xl font-bold text-sm transition active:scale-[0.98] ${orderType === 'pickup' ? 'bg-[#FF4500] text-white border border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{ct.pickupType}</button>
+            </div>
+            <div className="space-y-4">
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.phone}</label><input type="text" inputMode="numeric" maxLength="11" autoComplete="tel" value={customerPhone} onChange={(e) => setCustomerPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
+                {customerPhone.length === 11 && isFakeEgPhone(customerPhone) && <p className="text-xs text-red-400 mt-1">{ct.phoneFake}</p>}
+                {customerPhone.length === 11 && !isEgMobile(customerPhone) && <p className="text-xs text-red-400 mt-1">{ct.phonePrefix}</p>}
+                {customerPhone.length === 11 && isEgMobile(customerPhone) && !isFakeEgPhone(customerPhone) && phoneInfo?.needsCallVerification && <p className="text-xs text-amber-600 mt-1">{ct.phoneVerify}</p>}
+                {phoneInfo?.name && <p className="text-xs text-green-500 mt-1">{ct.phoneWelcome(phoneInfo.name)}</p>}
               </div>
               {!isLoggedInCustomer && (
-                <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم سري (4 أرقام) — اختياري</label><input type="password" inputMode="numeric" maxLength="6" autoComplete="off" value={customerPin} onChange={(e) => setCustomerPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="مثال: 4826" className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
-                  <p className="text-[11px] text-[var(--bb-muted)] mt-1">اختياري — احفظ بياناتك وطلباتك، وادخل بيه المرة الجاية من صفحة «طلباتي». لو رقمك له رقم سري من قبل، اكتبه هو هو.</p>
+                <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.pin}</label><input type="password" inputMode="numeric" maxLength="6" autoComplete="off" value={customerPin} onChange={(e) => setCustomerPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder={ct.pinPh} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" />
+                  <p className="text-[11px] text-[var(--bb-muted)] mt-1">{ct.pinHint}</p>
                 </div>
               )}
-              {isLoggedInCustomer && <p className="text-xs text-green-400 font-bold">✅ انت مسجّل دخولك — بياناتك المحفوظة هتتملي تلقائياً.</p>}
-              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">الاسم الكامل *</label><input type="text" autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
+              {isLoggedInCustomer && <p className="text-xs text-green-500 font-bold">{ct.loggedIn}</p>}
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.name}</label><input type="text" autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
               {orderType === 'delivery' && (
                 <>
-                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">منطقة التوصيل *</label><select value={selectedZone?._id || ''} onChange={(e) => setSelectedZone(deliveryZones.find(z => z._id === e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm cursor-pointer">{deliveryZones.map(z => (<option key={z._id} value={z._id}>{z.name} ({z.fee} ج)</option>))}</select></div>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.zone}</label><select value={selectedZone?._id || ''} onChange={(e) => setSelectedZone(deliveryZones.find(z => z._id === e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm cursor-pointer">{deliveryZones.map(z => (<option key={z._id} value={z._id}>{z.name} ({z.fee} {ct.curShort})</option>))}</select></div>
                   {savedAddresses.length > 0 && (
                     <div>
-                      <label className="block text-xs text-[var(--bb-muted)] mb-1">عناويني المحفوظة</label>
+                      <label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.savedAddresses}</label>
                       <div className="flex flex-wrap gap-2">
                         {savedAddresses.map((a, i) => (
                           <button key={i} type="button" onClick={() => { setCustomerAddress(a.address || ''); setAddressLabel(a.label || ''); }} className={`px-3 py-2 rounded-xl text-xs font-bold border ${customerAddress === a.address ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{a.label === 'بيت' ? '🏠 بيت' : a.label === 'شغل' ? '💼 شغل' : `📍 ${a.label || 'عنوان'}`}</button>
                         ))}
-                        <button type="button" onClick={() => { setCustomerAddress(''); setAddressLabel(''); }} className="px-3 py-2 rounded-xl text-xs font-bold border bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]">➕ عنوان جديد</button>
+                        <button type="button" onClick={() => { setCustomerAddress(''); setAddressLabel(''); }} className="px-3 py-2 rounded-xl text-xs font-bold border bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]">{ct.newAddress}</button>
                       </div>
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs text-[var(--bb-muted)] mb-1">نوع العنوان (اختياري — عشان يتحفظ عندك للمرة الجاية)</label>
+                    <label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.addressLabel}</label>
                     <div className="flex gap-2">
                       {['بيت', 'شغل'].map((l) => (
                         <button key={l} type="button" onClick={() => setAddressLabel(addressLabel === l ? '' : l)} className={`flex-1 py-2 rounded-xl text-xs font-bold border ${addressLabel === l ? 'bg-[#FF4500] text-white border-[#FF4500]' : 'bg-[var(--bb-bg)] text-[var(--bb-muted)] border-[var(--bb-border)]'}`}>{l === 'بيت' ? '🏠 بيت' : '💼 شغل'}</button>
                       ))}
                     </div>
                   </div>
-                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">العنوان بالتفصيل *{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.address}{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
                   <div>
                     {loc ? (
                       <div className="flex items-center justify-between gap-3 bg-green-500/10 border border-green-500/40 rounded-2xl p-3 text-sm">
-                        <a href={mapsLinkOf(loc)} target="_blank" rel="noreferrer" className="text-green-300 font-bold">📍 تم تحديد موقعك ✅ (اضغط للمعاينة)</a>
-                        <button type="button" onClick={() => setLoc(null)} className="text-xs text-[var(--bb-muted)] underline shrink-0">مسح</button>
+                        <a href={mapsLinkOf(loc)} target="_blank" rel="noreferrer" className="text-green-500 font-bold">{ct.locSet}</a>
+                        <button type="button" onClick={() => setLoc(null)} className="text-xs text-[var(--bb-muted)] underline shrink-0">{ct.locClear}</button>
                       </div>
                     ) : (
-                      <button type="button" onClick={shareLocation} disabled={locBusy} className="w-full bg-[var(--bb-bg)] border border-dashed border-[#FF4500]/60 text-[var(--bb-accent)] rounded-2xl p-3 text-sm font-bold hover:bg-[#FF4500]/10 transition active:scale-[0.98]">{locBusy ? '⏳ بنحدد موقعك...' : '📍 ضيف موقعي على الخريطة (اختياري)'}</button>
+                      <button type="button" onClick={shareLocation} disabled={locBusy} className="w-full bg-[var(--bb-bg)] border border-dashed border-[#FF4500]/60 text-[var(--bb-accent)] rounded-2xl p-3 text-sm font-bold hover:bg-[#FF4500]/10 transition active:scale-[0.98]">{locBusy ? ct.locBusy : ct.locBtn}</button>
                     )}
-                    <p className="text-[11px] text-[var(--bb-muted)] mt-1">بيساعد السواق يوصلك أسرع، ومش لازم.</p>
+                    <p className="text-[11px] text-[var(--bb-muted)] mt-1">{ct.locHint}</p>
                   </div>
                 </>
               )}
             </div>
-            {confirmOpen && (
-              <div className="anim-fade-in fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4" onClick={() => setConfirmOpen(false)}>
-                <div dir="rtl" className="anim-sheet-in bg-[var(--bb-surface)] border border-[#FF4500]/60 rounded-3xl w-full max-w-sm p-6 text-center space-y-4" onClick={(e) => e.stopPropagation()}>
-                  <h3 className="text-xl font-black text-[var(--bb-accent)]">تأكيد رقم التليفون</h3>
-                  <p className="text-[var(--bb-muted)] text-sm">هنتواصل معاك على الرقم ده لتأكيد الأوردر. اتأكد إنه صح:</p>
-                  <div className="text-3xl font-black text-[var(--bb-text)] tracking-widest" dir="ltr">{customerPhone}</div>
-                  <p className="text-xs text-[var(--bb-muted)]">{customerName}{orderType === 'delivery' ? ` — ${customerAddress}` : ' — استلام من الفرع'}</p>
-                  <div className="flex gap-3">
-                    <button type="button" onClick={() => setConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--bb-surface2)] text-[var(--bb-text)] font-bold transition active:scale-[0.98]">✏️ تعديل</button>
-                    <button type="button" onClick={() => { setConfirmOpen(false); sendOrderToWhatsApp(); }} className="flex-1 py-3 rounded-xl bg-[#25D366] text-black font-black transition active:scale-[0.98]">✅ الرقم صح، ابعت</button>
-                  </div>
+          </div>
+
+          {/* ===== ذيل الإيصال ===== */}
+          <div className="mt-6 pt-4 border-t border-dashed border-[var(--bb-border)] text-center">
+            <p className="text-xs font-bold text-[var(--bb-muted)]">{ct.address}</p>
+            <p className="text-[11px] text-[var(--bb-muted)] mt-1">BAHBAH BURGER • BEEF • CHICKEN • NASHVILLE</p>
+          </div>
+
+          {/* ===== تأكيد الرقم (كما هو بالظبط) ===== */}
+          {confirmOpen && (
+            <div className="anim-fade-in fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4" onClick={() => setConfirmOpen(false)}>
+              <div dir="rtl" className="anim-sheet-in bg-[var(--bb-surface)] border border-[#FF4500]/60 rounded-3xl w-full max-w-sm p-6 text-center space-y-4" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-xl font-black text-[var(--bb-accent)]">تأكيد رقم التليفون</h3>
+                <p className="text-[var(--bb-muted)] text-sm">هنتواصل معاك على الرقم ده لتأكيد الأوردر. اتأكد إنه صح:</p>
+                <div className="text-3xl font-black text-[var(--bb-text)] tracking-widest" dir="ltr">{customerPhone}</div>
+                <p className="text-xs text-[var(--bb-muted)]">{customerName}{orderType === 'delivery' ? ` — ${customerAddress}` : ' — استلام من الفرع'}</p>
+                <div className="flex gap-3">
+                  <button type="button" onClick={() => setConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--bb-surface2)] text-[var(--bb-text)] font-bold transition active:scale-[0.98]">✏️ تعديل</button>
+                  <button type="button" onClick={() => { setConfirmOpen(false); sendOrderToWhatsApp(); }} className="flex-1 py-3 rounded-xl bg-[#25D366] text-black font-black transition active:scale-[0.98]">✅ الرقم صح، ابعت</button>
                 </div>
               </div>
-            )}
-            {storeClosed && (
-              <div className="mt-6 bg-red-500/10 border border-red-500/40 text-red-300 rounded-2xl p-4 text-sm font-bold text-center leading-relaxed">{closedMsgForLang(storeStatus.message, lang)}</div>
-            )}
-            <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-[var(--bb-surface2)] text-[var(--bb-muted)] cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? (lang === 'en' ? 'Orders are closed now' : 'الطلب مقفول دلوقتي') : t.whatsappOrder}</button>
-          </div>
+            </div>
+          )}
+          {storeClosed && (
+            <div className="mt-6 bg-red-500/10 border border-red-500/40 text-red-300 rounded-2xl p-4 text-sm font-bold text-center leading-relaxed">{closedMsgForLang(storeStatus.message, lang)}</div>
+          )}
+          <button onClick={requestSend} disabled={storeClosed} className={`w-full font-black text-lg py-4 rounded-2xl mt-4 transition active:scale-[0.98] ${storeClosed ? 'bg-[var(--bb-surface2)] text-[var(--bb-muted)] cursor-not-allowed' : 'bg-[#25D366] text-black'}`}>{storeClosed ? (lang === 'en' ? 'Orders are closed now' : 'الطلب مقفول دلوقتي') : t.whatsappOrder}</button>
         </div>
       )}
     </section>
