@@ -491,7 +491,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     <div dir="rtl" className="relative flex gap-3 items-stretch" style={{ height: 'calc(100vh - 128px)', minHeight: 560 }}>
       {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] bg-green-600 text-white font-black px-6 py-3 rounded-2xl shadow-2xl">{toast}</div>}
 
-      {shiftOpen === false && (
+      {shiftOpen === false && !editOrder && (
         <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm rounded-2xl flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#100609] border border-[#FF4500]/60 rounded-2xl p-6 space-y-4 shadow-2xl">
             <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 لازم تفتح وردية الأول</h3>
