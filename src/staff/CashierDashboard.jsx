@@ -231,6 +231,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
   // جرد المطبخ (كميات بس): الأقسام + إجمالي كل مكوّن من محتويات البوكسات + إجمالي الأصناف
   const kCats = order.report?.categories || [];
   const kBoxCat = kCats.find((c) => c.name === 'محتويات البوكسات');
+  const kComps = Array.isArray(order.report?.componentTotals) ? order.report.componentTotals : [];
   const kTotalItems = kCats.filter((c) => c.name !== 'محتويات البوكسات').reduce((sum, c) => sum + (Number(c.qty) || 0), 0);
   const kClosed = order.meta?.status === 'closed' || !!order.meta?.closedAt;
   const isDay = !!order.meta?.dayKitchen;
@@ -244,7 +245,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
           body > *:not(#receipt-print) { display: none !important; }
           html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
           #receipt-print {
-            display: block; box-sizing: border-box; width: 60mm; margin: 0 auto; padding: 3mm 0 6mm;
+            display: block; box-sizing: border-box; width: 60mm; margin: 0 auto; padding: 2mm 0 3mm;
             background: #fff; color: #000; font-family: Tahoma, Arial, sans-serif;
             font-size: 12px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere;
           }
@@ -252,7 +253,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
           #receipt-print .rc-title { font-size: 24px; font-weight: 900; margin: 0; }
           #receipt-print .rc-sub { font-size: 12px; margin: 2px 0; }
           #receipt-print .rc-small { font-size: 11px; }
-          #receipt-print .rc-line { border-top: 1px dashed #000; margin: 6px 0; }
+          #receipt-print .rc-line { border-top: 1px dashed #000; margin: 4px 0; }
           #receipt-print .rc-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
           #receipt-print table { width: 100%; border-collapse: collapse; }
           #receipt-print th { font-size: 12px; text-align: right; border-bottom: 1px solid #000; padding: 2px 0; }
@@ -284,7 +285,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
           <div className="rc-line" />
           <div className="rc-center rc-big">الأصناف المباعة والكميات</div>
           {kCats.length === 0 ? <div className="rc-center">{isDay ? 'مفيش أصناف مباعة النهارده' : 'مفيش أصناف مباعة في الوردية'}</div> : kCats.map((c, i) => (
-            <div key={i} style={{ marginTop: 8 }}>
+            <div key={i} style={{ marginTop: 8, breakInside: 'avoid' }}>
               <div className="rc-row" style={{ fontSize: 17, fontWeight: 900 }}><span>{c.name}</span><span>{c.qty} قطعة</span></div>
               {(c.items || []).map((it, j) => <div key={j} className="rc-row" style={{ fontSize: 15, fontWeight: 900 }}><span>{it.name}</span><span>× {it.qty}</span></div>)}
             </div>
@@ -296,16 +297,24 @@ const Receipt80 = ({ order, type, cashierName }) => {
               {order.report.burgerLevels.map((l, i) => <div key={i} className="rc-row rc-big"><span>{l.name}</span><span>× {l.qty}</span></div>)}
             </>
           )}
-          {kBoxCat && (kBoxCat.items || []).length > 0 && (
+          {kComps.length > 0 ? (
+            <div style={{ breakInside: 'avoid' }}>
+              <div className="rc-line" />
+              <div className="rc-center rc-big">إجمالي المكونات</div>
+              {kComps.map((it, j) => <div key={j} className="rc-row rc-total"><span>إجمالي {it.name}</span><span>{it.qty} قطعة</span></div>)}
+            </div>
+          ) : kBoxCat && (kBoxCat.items || []).length > 0 && (
             <>
               <div className="rc-line" />
               <div className="rc-center rc-big">إجمالي محتويات البوكسات</div>
               {(kBoxCat.items || []).map((it, j) => <div key={j} className="rc-row rc-total"><span>إجمالي {it.name}</span><span>{it.qty} قطعة</span></div>)}
             </>
           )}
-          <div className="rc-line" />
-          <div className="rc-row rc-total"><span>إجمالي الأصناف</span><span>{kTotalItems} قطعة</span></div>
-          <div className="rc-center rc-sub">{isDay ? 'الكميات تخص اليوم الكامل — من غير الأوردرات الملغية' : 'الكميات تخص الوردية دي فقط — من غير الأوردرات الملغية'}</div>
+          <div style={{ breakInside: 'avoid' }}>
+            <div className="rc-line" />
+            <div className="rc-row rc-total"><span>إجمالي الأصناف</span><span>{kTotalItems} قطعة</span></div>
+            <div className="rc-center rc-sub">{isDay ? 'الكميات تخص اليوم الكامل — من غير الأوردرات الملغية' : 'الكميات تخص الوردية دي فقط — من غير الأوردرات الملغية'}</div>
+          </div>
         </>
       ) : type === 'kitchen' ? (
         <>
