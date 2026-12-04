@@ -2223,7 +2223,7 @@ function App() {
       (selectedModifiers[gIndex] || []).forEach(oIndex => {
         const opt = group.options[oIndex];
         const finalOptPrice = getDiscountedPrice(opt.price, selectedItemDetail.discount);
-        modifiersInfo.push(`${group.name}: ${opt.name} ${finalOptPrice > 0 ? `(+${finalOptPrice} ج.م)` : ''}`.trim());
+        modifiersInfo.push(`${group.name}: ${opt.name} ${finalOptPrice > 0 ? `(+${finalOptPrice} ج)` : ''}`.trim());
       });
     });
 
@@ -2241,7 +2241,7 @@ function App() {
   if (isLoading) return <BahbahLoader />;
 
   return (
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} data-theme={isStaffPage ? undefined : theme} className={isStaffPage ? "min-h-screen bg-[#050304] text-white font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white" : "bb-app min-h-screen font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white"}>
+    <div dir={isStaffPage ? 'rtl' : (lang === 'ar' ? 'rtl' : 'ltr')} data-theme={isStaffPage ? undefined : theme} className={isStaffPage ? "min-h-screen bg-[#050304] text-white font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white" : "bb-app min-h-screen font-sans flex flex-col justify-between relative selection:bg-[#FF4500] selection:text-white"}>
       {!isStaffPage && (<style>{`
         .bb-app { --bb-bg: #FFF9F3; --bb-surface: #FFFFFF; --bb-surface2: #FFF1E6; --bb-text: #221410; --bb-muted: #7A6A5E; --bb-border: #F2E3D5; --bb-accent: #FF4500; --bb-accent-dark: #E03D00; --bb-wa: #25D366; background: var(--bb-bg); color: var(--bb-text); font-family: 'Cairo', system-ui, sans-serif; }
         .bb-app[data-theme="dark"] { --bb-bg: #0E0E0E; --bb-surface: #1A1A1A; --bb-surface2: #242424; --bb-text: #FFFFFF; --bb-muted: rgba(255,255,255,.62); --bb-border: rgba(255,255,255,.12); }
@@ -2449,7 +2449,7 @@ function App() {
       </footer>}
 
       {!isStaffPage && <BottomBar lang={lang} cart={cart} hasOffers={offerItems.length > 0} />}
-      {['/', '/menu', '/offers', '/cart', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
+      {['/', '/menu', '/offers', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
     </div>
   );
 }
