@@ -180,6 +180,8 @@ const optNameAr = (opt, lang) => {
   if (lang !== "ar") return opt.name || "";
   return pickArText(opt.name, opt.nameAr, ARABIC_MODIFIER_OPTION_NAMES) || opt.name || "";
 };
+// صورة الصنف: لو مفيش صورة أو الصورة placeholder.com اعتبرها فاضية واعرض الصورة المحلية.
+const itemImg = (img) => (img && !String(img).includes('via.placeholder.com')) ? img : '/item-placeholder.jpg';
 // نص الاختيارات المحفوظ في الأوردر/السلة إنجليزي ("Group: Option (+5 ج)") —
 // دي للعرض بس: نترجم اسم الخيار (stripMoney بيشيل اسم المجموعة والسعر أصلاً).
 const localizeModifierOption = (text, lang) => {
@@ -366,7 +368,7 @@ const ItemCard = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
         <div className="relative aspect-[4/3] overflow-hidden bg-[var(--bb-surface2)] shrink-0 w-full">
           {soldOut && <span className="absolute top-2 right-2 z-20 bg-red-600 text-white px-2 py-0.5 text-[10px] sm:text-xs font-black rounded-full">⛔ {lang === 'en' ? 'Sold out' : 'غير متاح'}</span>}
           {item.discount > 0 && <span className="absolute top-2 left-2 z-10 bg-[#FF4500] text-white px-3 py-1 text-xs sm:text-sm font-black shadow-lg rounded-full">{lang === 'en' ? `${item.discount}% OFF` : `خصم ${item.discount}%`}</span>}
-          <img src={item.image || "/item-placeholder.jpg"} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${soldOut ? 'grayscale' : ''}`} />
+          <img src={itemImg(item.image)} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${soldOut ? 'grayscale' : ''}`} />
         </div>
         <div className="p-3 sm:p-4 flex flex-col flex-1 justify-between w-full">
           <div>
@@ -401,7 +403,7 @@ const ItemRow = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
       <button onClick={() => handleOpenItemDetails(item)} disabled={soldOut} className={`w-full flex gap-3 p-3 text-left ${soldOut ? 'cursor-not-allowed' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
         <span className="relative block w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-xl overflow-hidden bg-[var(--bb-surface2)]">
           {item.discount > 0 && <span className="absolute top-1.5 left-1.5 z-10 bg-[#FF4500] text-white text-[10px] font-black px-2 py-0.5 rounded-full">-{item.discount}%</span>}
-          <img src={item.image || "/item-placeholder.jpg"} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover ${soldOut ? 'grayscale' : ''}`} />
+          <img src={itemImg(item.image)} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className={`w-full h-full object-cover ${soldOut ? 'grayscale' : ''}`} />
         </span>
         <span className="flex-1 min-w-0 flex flex-col justify-between py-0.5 text-start">
           <span className="block">
@@ -1276,7 +1278,6 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
 
           {/* ===== ذيل الإيصال ===== */}
           <div className="mt-6 pt-4 border-t border-dashed border-[var(--bb-border)] text-center">
-            <p className="text-xs font-bold text-[var(--bb-muted)]">{ct.address}</p>
             <p className="text-[11px] text-[var(--bb-muted)] mt-1">BAHBAH BURGER • BEEF • CHICKEN • NASHVILLE</p>
           </div>
 
@@ -2041,7 +2042,7 @@ function App() {
   const [menuItems, setMenuItems] = useState(menuCache ? menuCache.items : []);
   const [categories, setCategories] = useState(menuCache && Array.isArray(menuCache.categories) ? menuCache.categories : []);
   const [siteSettings, setSiteSettings] = useState(menuCache && menuCache.settings ? menuCache.settings : { heroImage: '', heroTitleAr: '', heroTitleEn: '', logoImage: '' });
-  const [lang, setLang] = useState(() => { try { const s = localStorage.getItem('bahbah-lang'); if (s === 'ar' || s === 'en') return s; } catch (e) {} return 'en'; });
+  const [lang, setLang] = useState(() => { try { const s = localStorage.getItem('bahbah-lang'); if (s === 'ar' || s === 'en') return s; } catch (e) {} return 'ar'; });
   const [theme, setTheme] = useState(() => { try { const s = localStorage.getItem('bahbah-theme'); if (s === 'dark' || s === 'light') return s; } catch (e) {} return (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; });
   const [homeHeat, setHomeHeat] = useState('Original');
   const [logoClicks, setLogoClicks] = useState(0);
@@ -2331,7 +2332,7 @@ function App() {
             {/* 1. صورة الصنف وزر الإغلاق العائم */}
             <div className="relative w-full h-24 md:h-32 shrink-0 bg-white border-b border-gray-200">
               <button onClick={() => setSelectedItemDetail(null)} className="absolute top-2 right-2 z-10 bg-black/50 hover:bg-black/70 text-white w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition backdrop-blur-md">✕</button>
-              <img src={selectedItemDetail.image || "/item-placeholder.jpg"} alt={itemNameAr(selectedItemDetail, lang)} className="w-full h-full object-cover" />
+              <img src={itemImg(selectedItemDetail.image)} alt={itemNameAr(selectedItemDetail, lang)} className="w-full h-full object-cover" />
             </div>
 
             <div className="p-4 overflow-y-auto flex-1 space-y-4">
@@ -2362,7 +2363,7 @@ function App() {
                         </h4>
                         {group.min > 0 ? (
                           <p className={`text-[10px] font-bold mt-0.5 ${isSatisfied ? 'text-green-600' : 'text-red-500'}`}>
-                            {isSatisfied ? '✓ تم الاختيار' : `يجب اختيار على الأقل ${group.min} من ${groupNameAr(group, lang)}`}
+                            {isSatisfied ? (lang === 'ar' ? '✓ تم الاختيار' : '✓ Selected') : (lang === 'ar' ? `يجب اختيار على الأقل ${group.min} من ${groupNameAr(group, lang)}` : `Must select at least ${group.min} from ${groupNameAr(group, lang)}`)}
                           </p>
                         ) : (
                           <p className="text-[10px] font-bold text-gray-400 mt-0.5">اختياري</p>
@@ -2453,5 +2454,4 @@ function App() {
     </div>
   );
 }
-//12
 export default App;
