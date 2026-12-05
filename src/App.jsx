@@ -172,8 +172,12 @@ const catNameAr = (cat, lang) => {
 };
 const groupNameAr = (group, lang) => {
   if (!group) return "";
-  if (lang !== "ar") return group.name || "";
-  return pickArText(group.name, group.nameAr, ARABIC_MODIFIER_GROUP_NAMES) || group.name || "";
+  const fixName = (n) => {
+    const s = (n || "").trim();
+    return s.toLowerCase() === "with out" ? "Without" : s;
+  };
+  if (lang !== "ar") return fixName(group.name);
+  return pickArText(group.name, group.nameAr, ARABIC_MODIFIER_GROUP_NAMES) || fixName(group.name);
 };
 const optNameAr = (opt, lang) => {
   if (!opt) return "";
@@ -428,7 +432,7 @@ const OffersPage = ({ menuItems, lang, handleOpenItemDetails, cart, setCart }) =
   const offers = (menuItems || []).filter(i => (i.discount || 0) > 0);
   return (
     <section className="min-h-screen">
-      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-10 md:pt-14 pb-28">
+      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-10 md:pt-14 pb-40">
         <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'HOT DEALS' : 'عروض نار'}</div>
         <h1 className="text-4xl md:text-5xl font-black text-[var(--bb-text)] mt-1">{lang === 'en' ? 'Offers' : 'العروض'}</h1>
         <p className="mt-2 text-[var(--bb-muted)] font-bold">{offers.length} {lang === 'en' ? 'discounted items — real prices, no tricks.' : 'صنف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.'}</p>
@@ -512,7 +516,7 @@ const HomePage = ({ lang, siteSettings, menuItems, categories, handleOpenItemDet
             <div className="font-black tracking-[0.3em] text-[#FF4500] text-xs md:text-sm">BIGGER · JUICIER · HOTTER</div>
             <h1 className="bb-hero-title leading-[0.92] mt-3 origin-left" style={{ transform: 'rotate(-4deg)' }} dir="ltr">
               <span className="block text-white text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>THE FIRE</span>
-              <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>IS COMING</span>
+              <span className="block text-[#FF4500] text-[56px] sm:text-[76px] md:text-[92px]" style={{ textShadow: '0 0 24px rgba(255,69,0,0.45), 0 8px 24px rgba(0,0,0,0.9)' }}>IS HERE</span>
             </h1>
             <p className="mt-5 font-bold text-base md:text-lg text-white/95 text-left" dir="rtl">مش مجرد برجر .. ده بحبح!</p>
             <button onClick={scrollToMenu} dir={isAr ? 'rtl' : 'ltr'} className="mt-6 inline-flex items-center justify-center gap-3 bg-gradient-to-l from-[#FF4500] to-[#E03D00] hover:from-[#ff5a1f] hover:to-[#E03D00] text-white px-8 py-3.5 rounded-full font-black text-lg transition shadow-[0_12px_30px_rgba(255,69,0,0.45)] cursor-pointer active:scale-[0.98]">
@@ -637,7 +641,7 @@ const MenuPage = ({ menuItems, categories, lang, handleOpenItemDetails, cart, se
         </div>
       </div>
 
-      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-8 md:pt-12 pb-28">
+      <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-8 md:pt-12 pb-40">
         <h1 className="text-5xl md:text-6xl font-black text-[var(--bb-text)]">{lang === 'en' ? 'Menu' : 'المنيو'}</h1>
         <p className="mt-2 text-[var(--bb-muted)] font-bold">{categories.length} {lang === 'en' ? 'categories' : 'أقسام'} • {menuItems.length} {lang === 'en' ? 'items' : 'صنف'}</p>
 
@@ -2366,7 +2370,7 @@ function App() {
                             {isSatisfied ? (lang === 'ar' ? '✓ تم الاختيار' : '✓ Selected') : (lang === 'ar' ? `يجب اختيار على الأقل ${group.min} من ${groupNameAr(group, lang)}` : `Must select at least ${group.min} from ${groupNameAr(group, lang)}`)}
                           </p>
                         ) : (
-                          <p className="text-[10px] font-bold text-gray-400 mt-0.5">اختياري</p>
+                          <p className="text-[10px] font-bold text-gray-400 mt-0.5">{lang === 'ar' ? 'اختياري' : 'Optional'}</p>
                         )}
                       </div>
                       <span className="text-xs font-bold text-gray-500 bg-gray-200 px-2 py-0.5 rounded-md">{selectedCount}/{group.max}</span>
@@ -2412,8 +2416,8 @@ function App() {
 
               {/* 4. الملاحظات */}
               <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm p-3">
-                <h4 className="font-bold text-gray-800 text-[14px] mb-2">الملاحظات</h4>
-                <textarea rows="2" placeholder="أي ملاحظات خاصة بالطلب..." value={itemNotes} onChange={(e) => setItemNotes(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-gray-800 text-xs focus:outline-none focus:border-[#FF4500]" />
+                <h4 className="font-bold text-gray-800 text-[14px] mb-2">{lang === 'ar' ? 'الملاحظات' : 'Notes'}</h4>
+                <textarea rows="2" placeholder={lang === 'ar' ? 'أي ملاحظات خاصة بالطلب...' : 'Any special notes for your order...'} value={itemNotes} onChange={(e) => setItemNotes(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-gray-800 text-xs focus:outline-none focus:border-[#FF4500]" />
               </div>
 
               {/* 5. الكمية */}
