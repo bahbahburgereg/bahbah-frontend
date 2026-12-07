@@ -345,7 +345,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
           <div className="rc-big">{typeLabel(order)}</div>
           {order.orderType !== 'talabat' && order.customerName && order.customerName !== '-' && <div>الاسم: {order.customerName}</div>}
           {order.orderType !== 'talabat' && order.customerPhone && order.customerPhone !== '-' && <div>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
-          {isDelivery && order.zoneName && <div>المنطقة: {order.zoneName}</div>}
+          {isDelivery && <div>المنطقة: {order.area || order.zoneName || 'الشروق'}</div>}
           {isDelivery && order.customerAddress && <div>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
           {isDelivery && order.driverName && <div>السواق: {order.driverName}</div>}
           {isDelivery && mapUrl && (
@@ -1074,7 +1074,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <div className="text-sm space-y-1 mb-4 text-zinc-300">
           {ord.orderType !== 'talabat' && ord.customerName && ord.customerName !== '-' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
           {ord.orderType !== 'talabat' && ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
-          <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.zoneName})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
+          <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.area || ord.zoneName || 'الشروق'})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
           {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
           {ord.source !== 'pos' && <p>🔗 <span className="text-zinc-300 text-xs">المصدر: {ord.attribution?.source || '—'}</span></p>}
           {ord.driverName && <p>🛵 <span className="text-zinc-300 text-xs">السواق: {ord.driverName}</span></p>}

@@ -7,18 +7,27 @@ export const PeriodReportPanel = ({ authFetch, card, inp, base, sharedFrom, shar
   const [rep, setRep] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [area, setArea] = useState('');
+  // فلتر المنطقة: الشروق / مدينتي / وصال بتتبعت للسيرفر؛ "غير محددة" ملهاش
+  // فلتر مدعوم من السيرفر فبتتعامل زي "الكل" (من غير باراميتر).
+  const areaParam = (a) => {
+    const v = a !== undefined ? a : area;
+    if (!v || v === 'الكل' || v === 'غير محددة') return '';
+    return v;
+  };
 
-  const load = async (f, t) => {
+  const load = async (f, t, a) => {
     const ff = f || from, tt = t || to;
+    const ap = areaParam(a);
     if (!ff || !tt || tt < ff) return alert('اختار فترة صحيحة (تاريخ النهاية بعد البداية)');
     setBusy(true); setMsg(''); setRep(null);
     try {
       if (fetchReport) {
         // صفحة المحاسب المجمّعة بتجيب التقرير (أو التقريرين المدموجين) بنفسها.
-        const d = await fetchReport(ff, tt);
+        const d = await fetchReport(ff, tt, ap);
         setRep(d);
       } else {
-        const r = await authFetch(`${base || '/api/reports/period'}?from=${encodeURIComponent(ff)}&to=${encodeURIComponent(tt)}`);
+        const r = await authFetch(`${base || '/api/reports/period'}?from=${encodeURIComponent(ff)}&to=${encodeURIComponent(tt)}${ap ? `&area=${encodeURIComponent(ap)}` : ''}`);
         const d = await r.json().catch(() => ({}));
         if (!r.ok) setMsg(d.error || 'حصل خطأ'); else setRep(d);
       }
@@ -203,6 +212,19 @@ export const PeriodReportPanel = ({ authFetch, card, inp, base, sharedFrom, shar
         <p className="text-xs text-zinc-400 mt-1 leading-5">اختار أي فترة (أسبوع، شهر كامل، لحد 92 يوم) وشوف كل يوم لوحده: المبيعات والورديات والمصروفات، والسلف بالاسم والمبلغ والوقت ومين سجّلها. اليوم بيتحسب من 6 الصبح لـ 6 الصبح.</p>
       </div>
 
+      <div className="flex flex-wrap gap-3 items-end">
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">المنطقة</label>
+          <select value={area} onChange={(e) => { const v = e.target.value; setArea(v); load(from, to, v); }} className={inp}>
+            <option value="">الكل</option>
+            <option value="الشروق">الشروق</option>
+            <option value="مدينتي">مدينتي</option>
+            <option value="وصال">وصال</option>
+            <option value="غير محددة">غير محددة</option>
+          </select>
+        </div>
+      </div>
+
       {!shared && (<>
       <div className="flex flex-wrap gap-3 items-end">
         <div><label className="block text-xs text-zinc-400 mb-1">من يوم</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inp} /></div>
@@ -255,6 +277,32 @@ export const PeriodReportPanel = ({ authFetch, card, inp, base, sharedFrom, shar
               <p className="text-sm text-zinc-200 leading-8">خصومات {money(t.discounts)}، وأوردرات ملغية {t.cancelled || 0} بقيمة {money(t.cancelledTotal)}.</p>
             </div>
           </div>
+
+          {(rep.ordersByArea || []).length > 0 && (
+            <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+              <h5 className="font-black text-white text-sm">📍 الأوردرات حسب المنطقة</h5>
+              <div className="overflow-x-auto -mx-1 px-1">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="text-zinc-400 text-xs border-b border-white/10">
+                      <th className="text-right font-bold py-2 px-2">المنطقة</th>
+                      <th className="text-center font-bold py-2 px-2">عدد الأوردرات</th>
+                      <th className="text-left font-bold py-2 px-2">الإجمالي</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(rep.ordersByArea || []).map((row, i) => (
+                      <tr key={row.area || i} className={`border-b border-white/5 last:border-0 ${i % 2 ? 'bg-white/[0.03]' : ''}`}>
+                        <td className="py-2.5 px-2 font-black text-white">{row.area || 'الشروق'}</td>
+                        <td className="py-2.5 px-2 text-center text-zinc-200 font-bold">{row.count || 0}</td>
+                        <td className="py-2.5 px-2 text-zinc-200 font-bold whitespace-nowrap">{money(row.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
             <h5 className="font-black text-white text-sm">كل يوم باختصار</h5>

@@ -733,10 +733,10 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       pin: 'رقم سري (4 أرقام) — اختياري', pinPh: 'مثال: 4826',
       pinHint: 'اختياري — احفظ بياناتك وطلباتك، وادخل بيه المرة الجاية من صفحة «طلباتي». لو رقمك له رقم سري من قبل، اكتبه هو هو.',
       loggedIn: '✅ انت مسجّل دخولك — بياناتك المحفوظة هتتملي تلقائياً.',
-      name: 'الاسم الكامل *', zone: 'منطقة التوصيل *',
+      name: 'الاسم الكامل *', zone: 'منطقة التوصيل *', area: 'المنطقة *', areaPh: '— اختار المنطقة —',
       savedAddresses: 'عناويني المحفوظة', newAddress: '➕ عنوان جديد',
       addressLabel: 'نوع العنوان (اختياري — عشان يتحفظ عندك للمرة الجاية)',
-      address: 'العنوان بالتفصيل *',
+      address: 'العنوان بالتفصيل *', addressOptional: 'العنوان بالتفصيل',
       locBtn: '📍 ضيف موقعي على الخريطة (اختياري)', locBusy: '⏳ بنحدد موقعك...',
       locSet: '📍 تم تحديد موقعك ✅ (اضغط للمعاينة)', locClear: 'مسح',
       locHint: 'بيساعد السواق يوصلك أسرع، ومش لازم.',
@@ -767,10 +767,10 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       pin: 'PIN (4 digits) — optional', pinPh: 'e.g. 4826',
       pinHint: 'Optional — save your details and orders, and log in next time from "My orders". If your number already has a PIN, enter the same one.',
       loggedIn: '✅ You are logged in — your saved details will fill in automatically.',
-      name: 'Full name *', zone: 'Delivery zone *',
+      name: 'Full name *', zone: 'Delivery zone *', area: 'Area *', areaPh: '— Choose area —',
       savedAddresses: 'My saved addresses', newAddress: '➕ New address',
       addressLabel: 'Address type (optional — saved for next time)',
-      address: 'Address in detail *',
+      address: 'Address in detail *', addressOptional: 'Address in detail',
       locBtn: '📍 Add my location on the map (optional)', locBusy: '⏳ Locating you...',
       locSet: '📍 Your location is set ✅ (tap to preview)', locClear: 'Clear',
       locHint: 'Helps the driver reach you faster — optional.',
@@ -791,6 +791,9 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   const [orderType, setOrderType] = useState('delivery');
   const [deliveryZones, setDeliveryZones] = useState([]);
   const [selectedZone, setSelectedZone] = useState(null);
+  const [area, setArea] = useState('');
+  const BASE_AREAS = ['الشروق', 'مدينتي', 'وصال'];
+  const areaOptions = [...BASE_AREAS, ...(deliveryZones || []).map((z) => z.name).filter((n) => n && !BASE_AREAS.includes(n))];
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState(() => readCustomerSession()?.phone || '');
   const [customerPin, setCustomerPin] = useState('');
@@ -835,6 +838,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     // رقم جديد؟ امسح بيانات الرقم السابق قبل البحث حتى لا تختلط بيانات عميل بآخر.
     setCustomerName('');
     setCustomerAddress('');
+    setArea('');
     setAddressLabel('');
     setSavedAddresses([]);
     setLoc(null);
@@ -855,6 +859,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
           setCustomerAddress(d.address || '');
           const z = d.zoneName ? deliveryZones.find(x => x.name === d.zoneName) : null;
           if (z) setSelectedZone(z);
+          if (d.area) setArea(String(d.area).trim().slice(0, 40));
+          else if (d.zoneName && BASE_AREAS.includes(d.zoneName)) setArea(d.zoneName);
           setLoc(d.location && d.location.lat ? d.location : null);
         }
       }).catch(() => {});
@@ -878,6 +884,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
           if (matchAddr) setAddressLabel(matchAddr.label || '');
           const z = p.zoneName ? deliveryZones.find(x => x.name === p.zoneName) : null;
           if (z) setSelectedZone(z);
+          if (p.area) setArea(String(p.area).trim().slice(0, 40));
+          else if (p.zoneName && BASE_AREAS.includes(p.zoneName)) setArea(p.zoneName);
           setLoc(p.location && p.location.lat ? p.location : null);
         }
       }).catch(() => { if (!cancelled) runPublicLookup(); });
@@ -903,7 +911,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     if (!customerName.trim()) return alert("من فضلك اكتب اسمك الكامل.");
     if (!isEgMobile(customerPhone)) return alert("من فضلك اكتب رقم موبايل صحيح مكون من 11 رقم بيبدأ بـ 01.");
     if (isFakeEgPhone(customerPhone)) return alert("الرقم ده شكله مش حقيقي. اكتب رقمك الصح عشان نقدر نتواصل معاك.");
-    if (orderType === 'delivery' && !customerAddress.trim()) return alert("من فضلك اكتب عنوان الاستلام بالتفصيل.");
+    if (orderType === 'delivery' && !area.trim()) return alert("من فضلك اختار المنطقة.");
+    if (orderType === 'delivery' && (area === 'مدينتي' || area === 'وصال') && !customerAddress.trim()) return alert("من فضلك اكتب عنوان الاستلام بالتفصيل.");
     if (customerPin.trim() && isWeakCustomerPin(customerPin.trim())) return alert('الرقم السري لازم يكون 4 لـ 6 أرقام ومش رقم سهل التخمين (زي 1234).');
     setConfirmOpen(true);
   };
@@ -995,7 +1004,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     if (cart.length === 0) return alert("السلة فارغة!");
     if (!customerName.trim()) return alert("من فضلك اكتب اسمك الكامل.");
     if (!isEgMobile(customerPhone) || isFakeEgPhone(customerPhone)) return alert("من فضلك اكتب رقم تليفون صحيح مكون من 11 رقم.");
-    if (orderType === 'delivery' && !customerAddress.trim()) return alert("من فضلك اكتب عنوان الاستلام بالتفصيل.");
+    if (orderType === 'delivery' && !area.trim()) return alert("من فضلك اختار المنطقة.");
+    if (orderType === 'delivery' && (area === 'مدينتي' || area === 'وصال') && !customerAddress.trim()) return alert("من فضلك اكتب عنوان الاستلام بالتفصيل.");
 
     const waWindow = window.open('', '_blank');
 
@@ -1026,6 +1036,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       customerAddress: orderType === 'delivery' ? customerAddress : 'استلام من الفرع',
       addressLabel: orderType === 'delivery' ? (addressLabel || '') : undefined,
       zoneName: orderType === 'delivery' && selectedZone ? selectedZone.name : 'استلام من الفرع',
+      area: orderType === 'delivery' ? area.trim().slice(0, 40) : '',
       deliveryFee: orderType === 'delivery' ? deliveryFee : 0,
       items: groupedCart.map((g) => ({
         itemId: g.item._id, name: g.item.name, price: g.item.price, quantity: g.qty,
@@ -1074,6 +1085,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     let message = `🍔 أهلاً (بحبح برجر)، عندي أوردر جديد!\n🆔 *رقم الأوردر:* #${savedOrderId}\n\n👤 *الاسم:* ${savedOrder.customerName || customerName}\n📞 *التليفون:* ${savedOrder.customerPhone || customerPhone}\n📦 *نوع الاستلام:* ${savedOrder.orderType === 'delivery' ? 'توصيل دليفري 🛵' : 'استلام من الفرع 🏪'}\n`;
     if (savedOrder.orderType === 'delivery') {
       message += `📍 *العنوان:* ${savedOrder.customerAddress || customerAddress}\n`;
+      message += `🏘️ *المنطقة:* ${savedOrder.area || area || savedOrder.zoneName || 'الشروق'}\n`;
       if (savedOrder.locationUrl) message += `🗺️ *الموقع على الخريطة:* ${savedOrder.locationUrl}\n`;
       message += `🚚 *منطقة التوصيل:* ${savedOrder.zoneName || selectedZone?.name || 'توصيل'} (${savedDeliveryFee} ج)\n`;
     }
@@ -1243,6 +1255,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
               <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.name}</label><input type="text" autoComplete="name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
               {orderType === 'delivery' && (
                 <>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.area}</label><select value={area} onChange={(e) => setArea(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm cursor-pointer"><option value="">{ct.areaPh}</option>{areaOptions.map(a => (<option key={a} value={a}>{a}</option>))}</select></div>
                   <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.zone}</label><select value={selectedZone?._id || ''} onChange={(e) => setSelectedZone(deliveryZones.find(z => z._id === e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm cursor-pointer">{deliveryZones.map(z => (<option key={z._id} value={z._id}>{z.name} ({z.fee} {ct.curShort})</option>))}</select></div>
                   {savedAddresses.length > 0 && (
                     <div>
@@ -1263,7 +1276,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                       ))}
                     </div>
                   </div>
-                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{ct.address}{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
+                  <div><label className="block text-xs text-[var(--bb-muted)] mb-1">{area === 'الشروق' ? ct.addressOptional : ct.address}{addressLabel ? ` — ${addressLabel === 'بيت' ? '🏠 بيت' : addressLabel === 'شغل' ? '💼 شغل' : addressLabel}` : ''}</label><textarea value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" /></div>
                   <div>
                     {loc ? (
                       <div className="flex items-center justify-between gap-3 bg-green-500/10 border border-green-500/40 rounded-2xl p-3 text-sm">
@@ -1292,7 +1305,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                 <h3 className="text-xl font-black text-[var(--bb-accent)]">تأكيد رقم التليفون</h3>
                 <p className="text-[var(--bb-muted)] text-sm">هنتواصل معاك على الرقم ده لتأكيد الأوردر. اتأكد إنه صح:</p>
                 <div className="text-3xl font-black text-[var(--bb-text)] tracking-widest" dir="ltr">{customerPhone}</div>
-                <p className="text-xs text-[var(--bb-muted)]">{customerName}{orderType === 'delivery' ? ` — ${customerAddress}` : ' — استلام من الفرع'}</p>
+                <p className="text-xs text-[var(--bb-muted)]">{customerName}{orderType === 'delivery' ? ` — المنطقة: ${area || 'الشروق'}${customerAddress.trim() ? ` — ${customerAddress}` : ''}` : ' — استلام من الفرع'}</p>
                 <div className="flex gap-3">
                   <button type="button" onClick={() => setConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--bb-surface2)] text-[var(--bb-text)] font-bold transition active:scale-[0.98]">✏️ تعديل</button>
                   <button type="button" onClick={() => { setConfirmOpen(false); sendOrderToWhatsApp(); }} className="flex-1 py-3 rounded-xl bg-[#25D366] text-black font-black transition active:scale-[0.98]">✅ الرقم صح، ابعت</button>
@@ -1568,7 +1581,7 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
             <div className="anim-rise bg-[var(--bb-surface)] rounded-[2.5rem] p-6 border border-[var(--bb-border)] mb-8">
               <h3 className="text-lg font-bold text-[var(--bb-accent)] mb-3">بياناتي المحفوظة</h3>
               <p className="text-sm text-[var(--bb-muted)]">👤 {profile.name || '—'} · 📞 <span dir="ltr">{profile.phone}</span></p>
-              {profile.address && <p className="text-sm text-[var(--bb-muted)] mt-1">📍 {profile.address}{profile.zoneName ? ` (${profile.zoneName})` : ''}</p>}
+              {profile.address && <p className="text-sm text-[var(--bb-muted)] mt-1">📍 {profile.address}{(profile.area || profile.zoneName) ? ` (${profile.area || profile.zoneName})` : ''}</p>}
               {typeof profile.points === 'number' && <p className="text-sm text-[var(--bb-accent)] font-bold mt-1">⭐ نقاطي: {profile.points} نقطة — كل 100 نقطة = خصم 10 ج في الأوردر الجاي</p>}
               <p className="text-[11px] text-[var(--bb-muted)] mt-2">البيانات دي هتتملي تلقائياً وانت بتطلب الأوردر الجاي.</p>
               <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
@@ -1597,7 +1610,7 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
                       <span className="font-black text-[var(--bb-accent)]">#{o.orderId}</span>
                       <span className="text-xs font-bold text-[var(--bb-muted)]">{stage.cancelled ? '✖ ملغي' : stage.current < 0 ? '⏳ بانتظار تأكيد المطعم' : `📍 ${stage.steps[stage.current]}`}</span>
                     </div>
-                    <p className="text-xs text-[var(--bb-muted)] mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG') : ''} · {o.orderType === 'delivery' ? `توصيل (${o.zoneName || ''})` : 'استلام من الفرع'}</p>
+                    <p className="text-xs text-[var(--bb-muted)] mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG') : ''} · {o.orderType === 'delivery' ? `توصيل (${o.area || o.zoneName || 'الشروق'})` : 'استلام من الفرع'}</p>
                     <div className="mb-4"><OrderStepper order={o} /></div>
                     {o.orderType === 'delivery' && Number(o.etaMinutes) > 0 && o.status !== 'completed' && o.status !== 'cancelled' && (
                       <p className="text-sm font-black text-[var(--bb-accent)] bg-[var(--bb-accent)]/10 border border-[var(--bb-accent)]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
