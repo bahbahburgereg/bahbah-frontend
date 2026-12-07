@@ -258,9 +258,21 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   };
 
   const setCustomDiscount = (v) => {
-    const raw = Math.max(0, Number(String(v).replace(/[^\d.]/g, '')) || 0);
-    const n = discountType === 'amount' ? Math.round(raw * 100) / 100 : Math.round(raw);
-    setDiscount(discountType === 'amount' ? n : Math.min(100, n));
+    if (discountType === 'amount') {
+      // نخلي النص زي ما اتكتب عشان الكسر يتكتب (النقطة متتمسحش وانت بتكتب)
+      let s = String(v).replace(/[^\d.]/g, '');
+      const dot = s.indexOf('.');
+      if (dot !== -1) {
+        s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '');
+        const parts = s.split('.');
+        if (parts[1] && parts[1].length > 2) parts[1] = parts[1].slice(0, 2);
+        s = parts.join('.');
+      }
+      setDiscount(s);
+      return;
+    }
+    const n = Math.max(0, Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0));
+    setDiscount(Math.min(100, n));
   };
   // كود خصم في شاشة الكاشير: أونلاين بيتأكد من السيرفر وبيتحفظ في الكاش؛ أوفلاين
   // بيتقبل بس لو اتأكد منه قبل كده على نفس المجموع، غير كده الأوردر بيتسجل من
