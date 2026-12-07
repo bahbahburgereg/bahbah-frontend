@@ -236,7 +236,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const clearCart = () => { if (cart.length === 0) return; if (window.confirm('تمسح كل الأصناف من السلة؟')) setCart([]); };
 
   const itemsTotal = cart.reduce((s, l) => s + l.unit * l.qty, 0);
-  const discountAmount = discountType === 'amount' ? Math.min(Math.max(0, Math.round(Number(discount) || 0)), itemsTotal) : Math.round(itemsTotal * discount / 100);
+  const discountAmount = discountType === 'amount' ? Math.min(Math.max(0, Math.round((Number(discount) || 0) * 100) / 100), itemsTotal) : Math.round(itemsTotal * discount / 100);
   const zone = zones.find(z => z._id === zoneId);
   const fee = editOrder ? (Number(editOrder.deliveryFee) || 0) : (orderType === 'delivery' ? (zone ? Number(zone.fee) || 0 : Number(manualFee) || 0) : 0);
   const total = itemsTotal - discountAmount + fee;
@@ -258,7 +258,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   };
 
   const setCustomDiscount = (v) => {
-    const n = Math.max(0, Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0));
+    const raw = Math.max(0, Number(String(v).replace(/[^\d.]/g, '')) || 0);
+    const n = discountType === 'amount' ? Math.round(raw * 100) / 100 : Math.round(raw);
     setDiscount(discountType === 'amount' ? n : Math.min(100, n));
   };
   // كود خصم في شاشة الكاشير: أونلاين بيتأكد من السيرفر وبيتحفظ في الكاش؛ أوفلاين
