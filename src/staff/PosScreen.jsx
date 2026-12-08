@@ -423,7 +423,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     if (cart.length === 0) return alert('السلة فاضية');
     if (orderType === 'talabat' && !talabatNo.trim()) return alert('اكتب رقم أوردر طلبات');
     if (orderType === 'talabat' && !address.trim()) return alert('اكتب عنوان العميل');
-    if (orderType === 'talabat' && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('اكتب رقم تليفون العميل (11 رقم بيبدأ بـ 01)');
     if (orderType === 'delivery' && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('اكتب رقم تليفون العميل الأول (11 رقم بيبدأ بـ 01)');
     if (orderType !== 'delivery' && custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم العميل غلط (11 رقم بيبدأ بـ 01) أو سيبه فاضي');
     if (orderType === 'delivery' && !address.trim()) return alert('اكتب عنوان التوصيل');
@@ -625,6 +624,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           {orderType === 'talabat' && (
             <>
               <input disabled={!!editOrder} value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم أوردر طلبات (اكتبه بإيدك)" className={inp} dir="ltr" />
+              <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل (اختياري)" autoComplete="name" className={inp} />
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="عنوان العميل *" className={inp} />
               <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم تليفون العميل *" autoComplete="tel" className={inp} dir="ltr" />
             </>
