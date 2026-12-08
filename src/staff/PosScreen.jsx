@@ -247,13 +247,30 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const discountAmount = discountType === 'amount' ? Math.min(Math.max(0, Math.round((Number(discount) || 0) * 100) / 100), itemsTotal) : Math.round(itemsTotal * discount / 100);
   const zone = zones.find(z => z._id === zoneId);
   const fee = editOrder ? (Number(editOrder.deliveryFee) || 0) : (orderType === 'delivery' ? (zone ? Number(zone.fee) || 0 : Number(manualFee) || 0) : 0);
-  const total = itemsTotal - discountAmount + fee + (orderType === 'talabat' ? (Number(talabatServiceFee) || 0) + (Number(talabatDeliveryFee) || 0) : 0);
+  // توصيل طلبات: الإجمالي هو سعر الأصناف بس — رسوم وخصم إيصال طلبات بتاعة طلبات ومبتدخلش جيبه
+  const talabatIsRider = orderType === 'talabat' && talabatDelivery === 'talabat';
+  const talabatIsOwn = orderType === 'talabat' && talabatDelivery === 'own';
+  const effDiscountAmount = talabatIsRider ? 0 : discountAmount;
+  const total = itemsTotal - effDiscountAmount + fee + (talabatIsOwn ? (Number(talabatServiceFee) || 0) + (Number(talabatDeliveryFee) || 0) : 0);
 
   const chooseType = (t) => {
     if (editOrder) return;
     setOrderType(t);
     if (t === 'talabat' && !['cash', 'visa'].includes(pay)) setPay('cash');
     if (t === 'delivery' || t === 'pickup') setSplitRows(rows => rows);
+  };
+
+  // لما تختار توصيل طلبات: رسوم وخصم الإيصال بيتمسحوا — هو بياخد سعر الأصناف بس
+  const pickTalabatDelivery = (t) => {
+    setTalabatDelivery(t);
+    if (t === 'talabat') {
+      setTalabatServiceFee('');
+      setTalabatDeliveryFee('');
+      setTalabatDriverFee('60');
+      setDiscount(0);
+      setDiscountType('percent');
+      setDiscountReason('');
+    }
   };
 
   const editPresets = () => {
@@ -448,22 +465,30 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     if (orderType === 'delivery' && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('اكتب رقم تليفون العميل الأول (11 رقم بيبدأ بـ 01)');
     if (orderType !== 'delivery' && custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم العميل غلط (11 رقم بيبدأ بـ 01) أو سيبه فاضي');
     if (orderType === 'delivery' && !address.trim()) return alert('اكتب عنوان التوصيل');
-    if (discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
+    if (!(orderType === 'talabat' && talabatDelivery === 'talabat') && discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
     if (pay === 'split') { const se = splitError(splitRows, total); if (se) return alert(se); }
     setBusy(true);
     try {
+      // توصيل طلبات: الإجمالي هو سعر الأصناف بس — رسوم وخصم الإيصال مبيتبعتوش
+      const tRider = orderType === 'talabat' && talabatDelivery === 'talabat';
+      const tOwn = orderType === 'talabat' && talabatDelivery === 'own';
+      const sendDiscountType = tRider ? 'percent' : discountType;
+      const sendDiscount = tRider ? 0 : discount;
+      const sendDiscountReason = tRider ? '' : discountReason.trim();
+      const sendServiceFee = tOwn ? Number(talabatServiceFee) || 0 : 0;
+      const sendDeliveryFee = tOwn ? Number(talabatDeliveryFee) || 0 : 0;
       if (!clientRefRef.current) clientRefRef.current = `pos-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const payload = {
         clientRef: clientRefRef.current,
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
-        orderType, paymentMethod: pay, talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: orderType === 'talabat' && talabatDelivery === 'own' ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: orderType === 'talabat' ? Number(talabatServiceFee) || 0 : 0, talabatDeliveryFee: orderType === 'talabat' ? Number(talabatDeliveryFee) || 0 : 0, discountType, discountPercent: discountType === 'amount' ? 0 : discount, discountAmount: discountType === 'amount' ? discount : undefined,
-        discountReason: discountReason.trim(), orderNote: orderNote.trim(),
+        orderType, paymentMethod: pay, talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount, discountAmount: sendDiscountType === 'amount' ? sendDiscount : undefined,
+        discountReason: sendDiscountReason, orderNote: orderNote.trim(),
         accountName: accountName.trim(), accountPhone: normalizePhoneDigits(accountPhone),
         promoCode: appliedPromo ? appliedPromo.code : (promoPending ? promoCodeInput.trim().toUpperCase() : undefined),
         promoPendingVerification: promoPending || undefined,
         customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
         zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
-        offlineSnapshot: { items: cart.map(l => ({ name: l.name, quantity: l.qty, price: l.unit, modifiers: l.modifiersInfo, notes: l.notes })), itemsTotal, discountAmount, deliveryFee: fee, grandTotal: total },
+        offlineSnapshot: { items: cart.map(l => ({ name: l.name, quantity: l.qty, price: l.unit, modifiers: l.modifiersInfo, notes: l.notes })), itemsTotal, discountAmount: effDiscountAmount, deliveryFee: fee, grandTotal: total },
         items: cart.map(l => ({ itemId: l._id, name: l.name, quantity: l.qty, selections: Array.isArray(l.modifierSelections) ? l.modifierSelections : undefined, modifiers: l.modifiersInfo, notes: l.notes }))
       };
 
@@ -484,8 +509,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           orderId: queued.tempNo, tempNo: queued.tempNo, clientUuid: queued.clientUuid,
           source: 'pos', status: 'accepted', orderType, paymentMethod: pay,
           ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
-          talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: orderType === 'talabat' && talabatDelivery === 'own' ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: orderType === 'talabat' ? Number(talabatServiceFee) || 0 : 0, talabatDeliveryFee: orderType === 'talabat' ? Number(talabatDeliveryFee) || 0 : 0, discountType, discountPercent: discountType === 'amount' ? 0 : discount,
-          discountAmount, discountReason: discountReason.trim(), orderNote: orderNote.trim(),
+          talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount,
+          discountAmount: effDiscountAmount, discountReason: sendDiscountReason, orderNote: orderNote.trim(),
           accountName: accountName.trim(), accountPhone: normalizePhoneDigits(accountPhone),
           customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
           zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
@@ -650,16 +675,18 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="عنوان العميل (اختياري)" className={inp} />
               <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم تليفون العميل *" autoComplete="tel" className={inp} dir="ltr" />
               <div className="grid grid-cols-2 gap-1.5">
-                <button type="button" onClick={() => setTalabatDelivery('talabat')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'talabat' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل طلبات</button>
-                <button type="button" onClick={() => setTalabatDelivery('own')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل بتاعي</button>
+                <button type="button" onClick={() => pickTalabatDelivery('talabat')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'talabat' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل طلبات</button>
+                <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل بتاعي</button>
               </div>
               {talabatDelivery === 'own' && (
-                <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="أجرة الدليفري بتاعي (ج) *" className={inp} dir="ltr" inputMode="decimal" />
+                <>
+                  <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="أجرة الدليفري بتاعي (ج) *" className={inp} dir="ltr" inputMode="decimal" />
+                  <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم الخدمة في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
+                  <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم التوصيل في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
+                  <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="الخصم في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
+                  <p className="text-[11px] text-zinc-400 font-bold">🧾 إجمالي الإيصال: {total} ج (أصناف {itemsTotal} − خصم {discountAmount} + خدمة {Number(talabatServiceFee) || 0} + توصيل {Number(talabatDeliveryFee) || 0})</p>
+                </>
               )}
-              <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم الخدمة في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-              <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم التوصيل في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-              <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="الخصم في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-              <p className="text-[11px] text-zinc-400 font-bold">🧾 إجمالي الإيصال: {total} ج (أصناف {itemsTotal} − خصم {discountAmount} + خدمة {Number(talabatServiceFee) || 0} + توصيل {Number(talabatDeliveryFee) || 0})</p>
             </>
           )}
 
@@ -761,7 +788,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         <div className="shrink-0 border-t border-[#FF4500]/40 bg-[#180A0E] p-3 space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-400 gap-2">
             <span>المجموع {itemsTotal} ج</span>
-            {discountAmount > 0 && <span className="text-green-400 font-bold">{discountType === 'amount' ? `خصم: - ${discountAmount} ج` : `خصم ${discount}%: - ${discountAmount} ج`}</span>}
+            {effDiscountAmount > 0 && <span className="text-green-400 font-bold">{discountType === 'amount' ? `خصم: - ${discountAmount} ج` : `خصم ${discount}%: - ${discountAmount} ج`}</span>}
             {fee > 0 && <span>توصيل {fee} ج</span>}
           </div>
           <div className="flex items-center gap-3">
