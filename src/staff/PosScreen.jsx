@@ -461,7 +461,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     if (shiftOpen === false) return alert('افتح وردية الأول');
     if (cart.length === 0) return alert('السلة فاضية');
     if (orderType === 'talabat' && !talabatNo.trim()) return alert('اكتب رقم أوردر طلبات');
-    if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) return alert('اكتب أجرة الدليفري لأوردر طلبات (توصيل بتاعي)');
+    if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) return alert('اكتب أجرة الدليفري لأوردر طلبات (توصيل المطعم)');
     if (orderType === 'delivery' && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('اكتب رقم تليفون العميل الأول (11 رقم بيبدأ بـ 01)');
     if (orderType !== 'delivery' && custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم العميل غلط (11 رقم بيبدأ بـ 01) أو سيبه فاضي');
     if (orderType === 'delivery' && !address.trim()) return alert('اكتب عنوان التوصيل');
@@ -676,11 +676,11 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم تليفون العميل *" autoComplete="tel" className={inp} dir="ltr" />
               <div className="grid grid-cols-2 gap-1.5">
                 <button type="button" onClick={() => pickTalabatDelivery('talabat')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'talabat' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل طلبات</button>
-                <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل بتاعي</button>
+                <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل المطعم</button>
               </div>
               {talabatDelivery === 'own' && (
                 <>
-                  <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="خدمة الدليفيريinp} dir="ltr" inputMode="decimal" />
+                  <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="خدمة التوصيل (ج) *" className={inp} dir="ltr" inputMode="decimal" />
                   <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم الخدمة في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
                   <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم التوصيل في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
                   <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="الخصم في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
