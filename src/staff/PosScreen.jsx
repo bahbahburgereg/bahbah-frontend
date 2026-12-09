@@ -680,7 +680,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               </div>
               {talabatDelivery === 'own' && (
                 <>
-                  <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="أجرة الدليفري بتاعي (ج) *" className={inp} dir="ltr" inputMode="decimal" />
+                  <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="خدمة الدليفيريinp} dir="ltr" inputMode="decimal" />
                   <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم الخدمة في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
                   <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم التوصيل في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
                   <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="الخصم في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
