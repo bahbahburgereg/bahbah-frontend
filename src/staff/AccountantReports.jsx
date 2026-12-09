@@ -14,6 +14,7 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
   const [itemsData, setItemsData] = useState(null);
   const [catalog, setCatalog] = useState(null);
   const [catalogBox, setCatalogBox] = useState(null);
+  const [catalogVariants, setCatalogVariants] = useState(null);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -232,16 +233,17 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
       const sites = sitesInScope();
       const cKey = `catalog|${sites.join('+')}`;
       const cHit = cacheGet(cKey);
-      if (cHit) { setCatalog(cHit); setCatalogBox(cacheGet(`${cKey}|box`) || []); setCatalogBusy(false); return; }
+      if (cHit) { setCatalog(cHit); setCatalogBox(cacheGet(`${cKey}|box`) || []); setCatalogVariants(cacheGet(`${cKey}|variants`) || []); setCatalogBusy(false); return; }
       const results = await fetchSites(sites, () => '/api/accountant/reports/catalog');
       const ok = results.filter(Boolean);
       if (!ok.length) throw new Error('تعذر تحميل دليل الأصناف');
       partialNote(sites, results);
-      let rows = []; let boxRows = [];
-      results.forEach((d, i) => { if (!d) return; rows = mergeItemsRows(rows, null, d.items || [], siteName(sites[i])); for (const b of (d.boxContents || [])) boxRows.push({ ...b, restaurant: siteName(sites[i]) }); });
+      let rows = []; let boxRows = []; let variantRows = [];
+      results.forEach((d, i) => { if (!d) return; rows = mergeItemsRows(rows, null, d.items || [], siteName(sites[i])); for (const b of (d.boxContents || [])) boxRows.push({ ...b, restaurant: siteName(sites[i]) }); for (const v of (d.variants || [])) variantRows.push({ ...v, restaurant: siteName(sites[i]) }); });
       boxRows.sort((a, b) => (a.code ?? Infinity) - (b.code ?? Infinity) || String(a.name || '').localeCompare(String(b.name || '')));
-      cacheSet(cKey, rows); cacheSet(`${cKey}|box`, boxRows);
-      setCatalog(rows); setCatalogBox(boxRows);
+      variantRows.sort((a, b) => (a.code ?? Infinity) - (b.code ?? Infinity) || String(a.baseName || '').localeCompare(String(b.baseName || '')));
+      cacheSet(cKey, rows); cacheSet(`${cKey}|box`, boxRows); cacheSet(`${cKey}|variants`, variantRows);
+      setCatalog(rows); setCatalogBox(boxRows); setCatalogVariants(variantRows);
     } catch (e) { if (e.message !== 'unauthorized') setMsg(e.message); }
     setCatalogBusy(false);
   };
@@ -249,6 +251,10 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
     if (!catalog) return;
     const rows = catalog.map((it) => [it.restaurant || '', it.code ?? '—', it.name, it.nameAr || it.name, it.category, it.price, it.available ? 'متاح' : 'موقوف']);
     const boxRows = (catalogBox || []).map((b) => [b.restaurant || '', b.code ?? '—', b.name]);
+    const variantRowsXlsx = (catalogVariants || []).map((v) => [v.restaurant || '', v.code ?? '—', v.baseName + (v.baseCode != null ? ` (${v.baseCode})` : ''), v.variant, v.category || '']);
+    const extraSections = [];
+    if (boxRows.length) extraSections.push({ title: '📦 محتويات البوكسات وأكوادها', headers: ['المطعم', 'الرمز', 'اسم المحتوى'], rows: boxRows });
+    if (variantRowsXlsx.length) extraSections.push({ title: '🔢 أكواد المقاسات والأنواع', headers: ['المطعم', 'الرمز', 'الصنف الأساسي', 'المقاس / النوع', 'التصنيف'], rows: variantRowsXlsx });
     const bytes = buildXlsx({
       sheetName: 'دليل الأصناف',
       title: `${scopeTitle} — دليل الأصناف والأكواد`,
@@ -256,7 +262,7 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
       headers: ['المطعم', 'الرمز', 'اسم الصنف', 'الاسم بالعربي', 'التصنيف', 'السعر (ج)', 'الحالة'],
       rows, widths: [16, 10, 36, 36, 20, 14, 12], moneyCols: [5], intCols: [1],
       totals: null, summary: null,
-      extraSections: boxRows.length ? [{ title: '📦 محتويات البوكسات وأكوادها', headers: ['المطعم', 'الرمز', 'اسم المحتوى'], rows: boxRows }] : [],
+      extraSections,
     });
     downloadXlsxFile(`items-catalog-${scope}.xlsx`, bytes);
   };
@@ -541,6 +547,42 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                                   <td className="py-2.5 px-3 font-black text-[#FFB800] whitespace-nowrap">{b.restaurant || ''}</td>
                                   <td className="py-2.5 px-3 font-black text-white whitespace-nowrap">{b.code ?? '—'}</td>
                                   <td className="py-2.5 px-3 text-zinc-200 font-bold">{b.name}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+                {catalogVariants !== null && (
+                  <div className="pt-4 mt-2 border-t border-white/10">
+                    <h5 className="font-black text-base text-white mb-1">🔢 أكواد المقاسات والأنواع</h5>
+                    {catalogVariants.length === 0 ? (
+                      <p className="text-sm text-zinc-400 font-bold py-4 text-center">مفيش مقاسات/أنواع مسجلة.</p>
+                    ) : (
+                      <>
+                        <p className="text-sm text-zinc-300 font-bold mb-2">{catalogVariants.length} مقاس/نوع مسجل</p>
+                        <div className="overflow-x-auto -mx-1 px-1">
+                          <table className="w-full min-w-[640px] border-collapse text-sm">
+                            <thead>
+                              <tr className={yellowHead}>
+                                <th className="text-right font-black py-2.5 px-3">المطعم</th>
+                                <th className="text-right font-black py-2.5 px-3">الرمز</th>
+                                <th className="text-right font-black py-2.5 px-3">الصنف الأساسي</th>
+                                <th className="text-right font-black py-2.5 px-3">المقاس / النوع</th>
+                                <th className="text-right font-black py-2.5 px-3">التصنيف</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {catalogVariants.map((v, i) => (
+                                <tr key={`${v.restaurant}-${v.code ?? v.baseName}-${v.variant}`} className={`border-b border-white/5 last:border-0 ${i % 2 ? 'bg-white/[0.03]' : ''}`}>
+                                  <td className="py-2.5 px-3 font-black text-[#FFB800] whitespace-nowrap">{v.restaurant || ''}</td>
+                                  <td className="py-2.5 px-3 font-black text-white whitespace-nowrap">{v.code ?? '—'}</td>
+                                  <td className="py-2.5 px-3 text-zinc-200 font-bold">{v.baseName}{v.baseCode != null ? ` (${v.baseCode})` : ''}</td>
+                                  <td className="py-2.5 px-3 text-zinc-200 font-bold">{v.variant}</td>
+                                  <td className="py-2.5 px-3 text-zinc-200">{v.category || ''}</td>
                                 </tr>
                               ))}
                             </tbody>
