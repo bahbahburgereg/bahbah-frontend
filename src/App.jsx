@@ -244,9 +244,36 @@ const mapsLinkOf = (loc) => `https://www.google.com/maps?q=${Number(loc.lat).toF
 
 // ================= Meta Pixel: تتبع الأحداث =================
 // بيبعت الحدث لفيسبوك (لو البكسل متحمل). مفيش أي بيانات شخصية بتتبعت (لا اسم ولا تليفون ولا عنوان).
+// event_id واحد مولّد في المتصفح لكل حدث — بيتبعت للمتصفح (fbq) والسيرفر (CAPI) بنفس القيمة عشان ميتا تدمجهم ومتعدهمش مرتين.
 const track = (event, data, eventId) => {
   try {
-    if (window.fbq) window.fbq('track', event, data, eventId ? { eventID: eventId } : undefined);
+    const id = eventId || newEventId();
+    if (window.fbq) window.fbq('track', event, data, { eventID: id });
+    sendPixelToServer(event, id, data);
+  } catch (e) {}
+};
+const newEventId = () => {
+  try {
+    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+  } catch (e) {}
+  return 'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+};
+const getPixelCookie = (name) => {
+  try {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : '';
+  } catch (e) { return ''; }
+};
+// يبعت نسخة الحدث للسيرفر (CAPI) بنفس event_id — fire-and-forget، ومبيشتغلش من localhost
+const sendPixelToServer = (eventName, eventId, customData) => {
+  try {
+    const host = window.location.hostname || '';
+    if (host === 'localhost' || host === '127.0.0.1') return;
+    fetch(`${API_BASE}/api/pixel/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventName, eventId, fbp: getPixelCookie('_fbp'), fbc: getPixelCookie('_fbc'), customData: customData || undefined, eventSourceUrl: window.location.href }),
+    }).catch(() => {});
   } catch (e) {}
 };
 
@@ -1101,8 +1128,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     if (Number(savedOrder.discountAmount) > 0) message += `🏷️ *الخصم:* ${savedOrder.discountAmount} ج${savedOrder.promoCode ? ` (كود ${savedOrder.promoCode})` : savedOrder.loyaltyPointsUsed ? ' (نقاط ولاء)' : ''}\n`;
     if (savedOrder.orderType === 'delivery') message += `🚚 *سعر التوصيل:* ${savedDeliveryFee} ج\n`;
     message += `💰 *الإجمالي النهائي: ${savedGrandTotal} جنيه*\n`;
-    // Meta Pixel: تم إرسال الأوردر (الـ orderId بيمنع تسجيل نفس الأوردر مرتين)
-    track('Purchase', { value: savedGrandTotal, currency: 'EGP', content_type: 'product', content_ids: savedItems.map(item => String(item.itemId || item._id || '')), num_items: savedItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0) }, savedOrderId);
+    // Meta Pixel: Purchase بيتبعت من السيرفر بس بعد تأكيد الأوردر (CAPI) — الواجهة مبتبعتوش خالص
 
     const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
     if (waWindow) waWindow.location.href = whatsappUrl;
