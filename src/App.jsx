@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
-import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { API_BASE, OFFLINE_SHIFT_KEY, RESTAURANT_PHONE, dayTime, deliveryEtaOf, getDiscountedPrice, isEgMobile, money, normalizeEgPhoneInput, offlineReadJson, playChatSound, stripMoney, translations, unlockChatAudio } from './shared';
 
 // شاشات الموظفين بتتحمل عند الطلب بس (React.lazy) — العميل مش بينزّلها مع الباندل الأساسي
@@ -1387,6 +1387,184 @@ const OrderStepper = ({ order }) => {
 
 // ---------- وقت التوصيل اللي بيحدده الكاشير للأوردر (بيظهر للعميل في "طلباتي") ----------
 
+// ================= صفحة تتبع الأوردر العامة — برقم الأوردر من غير تسجيل دخول =================
+// الخطوات زي المعاينة: تم الإرسال → قيد التجهيز → في الطريق → مكتمل
+// pending → الخطوة 1، accepted/preparing → الخطوة 2، ready/خرج للتوصيل → الخطوة 3، completed → كله ✓، cancelled → بانر إلغاء
+const TRACK_PAGE_STEPS = {
+  delivery: ['تم الإرسال', 'قيد التجهيز', 'في الطريق', 'مكتمل'],
+  pickup: ['تم الإرسال', 'قيد التجهيز', 'جاهز للاستلام', 'مكتمل']
+};
+const trackStageOf = (o) => {
+  const steps = o?.orderType === 'delivery' ? TRACK_PAGE_STEPS.delivery : TRACK_PAGE_STEPS.pickup;
+  if (!o) return { steps, current: -1, cancelled: false, done: false };
+  if (o.status === 'cancelled') return { steps, current: -1, cancelled: true, done: false };
+  if (o.status === 'completed') return { steps, current: 3, cancelled: false, done: true };
+  if (o.outForDeliveryAt || o.status === 'ready') return { steps, current: 2, cancelled: false, done: false };
+  if (o.status === 'accepted' || o.status === 'preparing') return { steps, current: 1, cancelled: false, done: false };
+  return { steps, current: 0, cancelled: false, done: false }; // pending: تم الإرسال
+};
+const trackHeadlineOf = (o, stage) => {
+  if (stage.cancelled) return { title: 'الأوردر ملغي', sub: 'تم إلغاء هذا الأوردر، ولو محتاج مساعدة كلّم المطعم.' };
+  if (stage.done) return { title: 'تم تسليم طلبك', sub: 'بالهنا والشفا، نتمنى يعجبك ونشوفك تاني قريب.' };
+  if (stage.current === 2) return o?.orderType === 'delivery'
+    ? { title: 'طلبك في الطريق', sub: 'السواق خرج بالأوردر وهيوصلك قريب.' }
+    : { title: 'طلبك جاهز للاستلام', sub: 'تقدر تيجي تستلمه من الفرع في أي وقت.' };
+  if (stage.current === 1) return { title: 'جاري تجهيز طلبك', sub: 'يتم تحضير طلبك، يمكنك متابعة حالته هنا.' };
+  return { title: 'تم إرسال طلبك', sub: 'استلمنا طلبك وبنأكده، تابع حالته هنا.' };
+};
+// نافذة التوصيل المتوقعة: من دلوقتي + مدة الكاشير (etaMinutes) لحد +30 دقيقة — بتتحسب في المتصفح
+const etaWindowOf = (etaMinutes) => {
+  const eta = Number(etaMinutes);
+  if (!Number.isFinite(eta) || eta <= 0) return null;
+  const from = new Date(Date.now() + eta * 60000);
+  const to = new Date(Date.now() + (eta + 30) * 60000);
+  const timeFmt = (d) => d.toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+  return {
+    time: `${timeFmt(from)} – ${timeFmt(to)}`,
+    date: from.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  };
+};
+
+const TrackOrderPage = ({ menuItems, lang }) => {
+  const { orderId } = useParams();
+  const navigate = useNavigate();
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadTrack = async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const r = await fetch(`${API_BASE}/api/orders/track/${encodeURIComponent(String(orderId || '').trim())}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setOrder(null); setError(d.error || 'الأوردر مش موجود'); }
+      else { setOrder(d); setError(''); }
+    } catch { setError('تعذر الاتصال بالسيرفر، حاول تاني.'); }
+    if (!quiet) setLoading(false);
+  };
+
+  useEffect(() => { loadTrack(); }, [orderId]);
+  // تحديث تلقائي كل 20 ثانية والصفحة مفتوحة
+  useEffect(() => { const t = setInterval(() => loadTrack(true), 20000); return () => clearInterval(t); }, [orderId]);
+
+  // صورة الصنف من المنيو: بمطابقة الـ id الأول، وبعدين الاسم — ولو مفيش، الصورة المحلية
+  const thumbByLine = (line) => {
+    const byId = (menuItems || []).find((m) => String(m._id) === String(line.itemId || ''));
+    const byName = byId || (menuItems || []).find((m) => normMenuKey(m.name) === normMenuKey(line.name));
+    return itemImg(byName?.image);
+  };
+
+  const stage = trackStageOf(order);
+  const head = trackHeadlineOf(order, stage);
+  const etaWindow = order?.orderType === 'delivery' && Number(order?.etaMinutes) > 0 && order?.status !== 'completed' && order?.status !== 'cancelled' ? etaWindowOf(order.etaMinutes) : null;
+  const totalPieces = (order?.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+
+  return (
+    <section className="px-4 py-6 max-w-[520px] mx-auto min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
+      <div className="flex items-center justify-between px-2 pb-3">
+        <button onClick={() => navigate(-1)} className="text-xl font-black" aria-label="رجوع">←</button>
+        <h2 className="text-xl font-black">تتبع الطلب</h2>
+        <span className="text-sm font-black text-[#FFB800]">BAHBAH 🍔</span>
+      </div>
+      {loading ? (
+        <p className="text-center text-[var(--bb-muted)] py-16">⏳ بنحمّل طلبك...</p>
+      ) : error || !order ? (
+        <div className="bg-[var(--bb-surface)] rounded-[2rem] p-8 border border-[var(--bb-border)] text-center mt-4">
+          <p className="text-lg font-black mb-2">الأوردر مش موجود</p>
+          <p className="text-sm text-[var(--bb-muted)] mb-5">{error || 'اتأكد من رقم الأوردر وحاول تاني.'}</p>
+          <button onClick={() => navigate('/my-orders')} className="bg-[#FF4500] text-white font-black px-6 py-3 rounded-xl text-sm transition active:scale-[0.98]">روح لطلباتي</button>
+        </div>
+      ) : (
+        <>
+          <div className="bg-[var(--bb-surface)] rounded-[1.5rem] p-5 border border-[var(--bb-border)] mb-4">
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-black text-[var(--bb-muted)] border border-[var(--bb-border)] rounded-full px-3 py-1 mb-4" dir="ltr">▣ #{order.orderId} · متابعة طلبك</span>
+            <div className="flex items-center gap-3">
+              <div className="w-[52px] h-[52px] shrink-0 rounded-2xl bg-[#FF4500]/10 flex items-center justify-center">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFB800" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              </div>
+              <div>
+                <h3 className="text-[21px] font-black leading-snug">{head.title}</h3>
+                <p className="text-[13px] text-[var(--bb-muted)] leading-relaxed">{head.sub}</p>
+              </div>
+            </div>
+            {stage.cancelled && (
+              <p className="mt-4 text-sm font-black text-red-400 bg-red-500/10 border border-red-500/40 rounded-xl px-3 py-2 text-center">✖ الأوردر ملغي</p>
+            )}
+            {etaWindow && (
+              <div className="bg-[var(--bb-surface2)] border border-[var(--bb-border)] rounded-xl px-4 py-3 mt-4">
+                <div className="text-xs font-bold text-[var(--bb-muted)]">التوصيل المتوقع</div>
+                <div className="text-[19px] font-black mt-0.5" dir="ltr" style={{ textAlign: 'right' }}>{etaWindow.time}</div>
+                <div className="text-xs text-[var(--bb-muted)] mt-0.5">{etaWindow.date}</div>
+              </div>
+            )}
+            {order.orderType !== 'delivery' && !stage.cancelled && (
+              <p className="mt-4 text-sm font-bold text-[var(--bb-muted)] bg-[var(--bb-surface2)] border border-[var(--bb-border)] rounded-xl px-3 py-2 text-center">📍 استلام من الفرع — مول الجوهرة، مدينة الشروق</p>
+            )}
+            {!stage.cancelled && (
+              <div className="flex mt-5 mb-1">
+                {stage.steps.map((label, i) => (
+                  <div key={label} className="flex-1 flex flex-col items-center">
+                    <div className="flex items-center w-full">
+                      <div className={`flex-1 h-[3px] ${i === 0 ? 'bg-transparent' : i <= stage.current ? 'bg-[#FFB800]' : 'bg-[var(--bb-border)]'}`} />
+                      <div className={`w-[35px] h-[35px] shrink-0 rounded-full flex items-center justify-center text-[15px] font-black border-2 ${i < stage.current || stage.done ? 'bg-[#FFB800] border-[#FFB800] text-black' : i === stage.current ? 'bg-[#FF4500] border-[#FF4500] text-white animate-pulse' : 'bg-[var(--bb-surface2)] border-[var(--bb-border)] text-[var(--bb-muted)]'}`}>{i < stage.current || stage.done ? '✓' : i + 1}</div>
+                      <div className={`flex-1 h-[3px] ${i === stage.steps.length - 1 ? 'bg-transparent' : i < stage.current ? 'bg-[#FFB800]' : 'bg-[var(--bb-border)]'}`} />
+                    </div>
+                    <span className={`text-[11px] mt-1.5 font-black text-center leading-tight ${i === stage.current ? 'text-[#FFB800]' : i < stage.current || stage.done ? 'text-[var(--bb-text)]' : 'text-[var(--bb-muted)]'}`}>{label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <a href={`tel:${RESTAURANT_PHONE}`} className="block w-full text-center bg-[#FFB800]/10 text-[#FFB800] border-[1.5px] border-[#FFB800] font-black text-base py-3.5 rounded-2xl mt-4">📞 تواصل مع المتجر</a>
+          </div>
+
+          <div className="bg-[var(--bb-surface)] rounded-[1.5rem] p-5 border border-[var(--bb-border)] mb-4">
+            <div className="flex gap-3 items-start py-3 pt-0 border-b border-dashed border-[var(--bb-border)]">
+              <div className="w-[38px] h-[38px] shrink-0 rounded-xl bg-[var(--bb-surface2)] flex items-center justify-center text-lg">👤</div>
+              <div>
+                <div className="text-xs font-bold text-[var(--bb-muted)]">بيانات التواصل</div>
+                <div className="text-[15px] font-black leading-relaxed">{order.customerName || '—'}<small className="block text-[13px] font-bold text-[var(--bb-muted)]" dir="ltr">{order.customerPhone || ''}</small></div>
+              </div>
+            </div>
+            <div className="flex gap-3 items-start py-3 pb-0">
+              <div className="w-[38px] h-[38px] shrink-0 rounded-xl bg-[var(--bb-surface2)] flex items-center justify-center text-lg">📍</div>
+              <div>
+                <div className="text-xs font-bold text-[var(--bb-muted)]">{order.orderType === 'delivery' ? 'عنوان التوصيل' : 'الاستلام'}</div>
+                {order.orderType === 'delivery' ? (
+                  <div className="text-[15px] font-black leading-relaxed">{order.area || order.zoneName || 'الشروق'}<small className="block text-[13px] font-bold text-[var(--bb-muted)]">{order.customerAddress || ''}{order.addressLabel ? ` — ${order.addressLabel}` : ''}</small></div>
+                ) : (
+                  <div className="text-[15px] font-black leading-relaxed">استلام من الفرع<small className="block text-[13px] font-bold text-[var(--bb-muted)]">مول الجوهرة، مدينة الشروق</small></div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-[var(--bb-surface)] rounded-[1.5rem] p-5 border border-[var(--bb-border)]">
+            <div className="font-black text-[15px] mb-1">ملخص الطلب <span className="text-xs font-bold text-[var(--bb-muted)]">· {totalPieces} قطعة</span></div>
+            {(order.items || []).map((it, idx) => (
+              <div key={idx} className="flex gap-3 items-center py-2.5 border-b border-[var(--bb-border)] last:border-b-0">
+                <div className="relative w-14 h-14 shrink-0 rounded-2xl overflow-hidden bg-[var(--bb-surface2)]">
+                  <img src={thumbByLine(it)} alt="" className="w-full h-full object-cover" />
+                  <span className="absolute bg-black/75 text-white text-[11px] font-black px-2 py-px rounded-full" style={{ bottom: 3, insetInlineStart: 3 }} dir="ltr">x{Number(it.quantity) || 1}</span>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[15px] font-black leading-snug">{itemNameAr({ name: it.name }, lang)}</div>
+                  {(it.modifiers || []).length > 0 && <div className="text-xs text-[var(--bb-muted)] mt-0.5">{(it.modifiers || []).map((m) => localizeModifierOption(m, lang)).join(' · ')}</div>}
+                </div>
+                <div className="ms-auto text-[15px] font-black text-[#FFB800] whitespace-nowrap">{(Number(it.price) || 0) * (Number(it.quantity) || 0)} ج</div>
+              </div>
+            ))}
+            <div className="mt-3">
+              <div className="flex justify-between text-sm font-bold text-[var(--bb-muted)] py-1"><span>الأصناف</span><span>{order.itemsTotal} ج</span></div>
+              {order.orderType === 'delivery' && <div className="flex justify-between text-sm font-bold text-[var(--bb-muted)] py-1"><span>رسوم التوصيل</span><span>{order.deliveryFee} ج</span></div>}
+              <div className="flex justify-between text-[17px] font-black border-t-2 border-[var(--bb-border)] mt-2 pt-3"><span>الإجمالي</span><b className="text-[#FFB800]">{order.grandTotal} ج</b></div>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+};
+
 
 // ================= صفحة "طلباتي" للعميل: بياناته المحفوظة + سجل أوردراته + إعادة الطلب + التقييم =================
 // مجموعات الاختيارات لصنف (من modifierGroups، أو من sizes/addons القديمة)
@@ -1470,6 +1648,7 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [trackSearch, setTrackSearch] = useState('');
   const [ratingDraft, setRatingDraft] = useState({});
   const [ratingBusy, setRatingBusy] = useState(null);
   const [oldPin, setOldPin] = useState('');
@@ -1514,6 +1693,9 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
   };
 
   const handleLogout = () => { clearCustomerSession(); setSession(null); setProfile(null); setOrders([]); };
+
+  // بحث برقم الأوردر: بيفتح صفحة التتبع العامة بالرقم اللي اتكتب
+  const goTrackSearch = () => { const v = String(trackSearch || '').trim(); if (v) navigate(`/track/${encodeURIComponent(v)}`); };
 
   const handleChangePin = async () => {
     if (!oldPin.trim() || !newPin.trim()) return setPinMsg('اكتب الرقم السري القديم والجديد.');
@@ -1622,21 +1804,25 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
               </div>
             </div>
           )}
-          <h3 className="text-xl font-bold text-[var(--bb-accent)] mb-4">أوردراتي اللي فاتت</h3>
+          <h3 className="text-xl font-black mb-1">طلباتك السابقة</h3>
+          <p className="text-[13px] text-[var(--bb-muted)] mb-4">تابع طلباتك وأعد طلب مفضلاتك.</p>
+          <div className="flex gap-2 mb-5">
+            <input value={trackSearch} onChange={(e) => setTrackSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') goTrackSearch(); }} placeholder="مثال: BB-7350" className="flex-1 min-w-0 bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-2xl px-4 py-3 text-[var(--bb-text)] text-sm font-bold placeholder:text-[var(--bb-muted)] focus:outline-none focus:border-[#FF4500]" dir="ltr" style={{ textAlign: 'right' }} />
+            <button onClick={goTrackSearch} className="bg-[#FF4500] text-white font-black px-6 rounded-2xl text-sm transition active:scale-[0.98]">بحث</button>
+          </div>
           {orders.length === 0 ? (
             <p className="text-[var(--bb-muted)] text-sm">لسه مفيش أوردرات على الرقم ده.</p>
           ) : (
             <div className="space-y-4">
               {orders.map((o) => {
                 const draft = ratingDraft[o.orderId] || { stars: o.rating?.stars || 0, comment: o.rating?.comment || '' };
-                const stage = orderTrackingStage(o);
                 return (
                   <div key={o.orderId} className="anim-rise bg-[var(--bb-surface)] rounded-[2rem] p-6 border border-[var(--bb-border)]">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="font-black text-[var(--bb-accent)]">#{o.orderId}</span>
-                      <span className="text-xs font-bold text-[var(--bb-muted)]">{stage.cancelled ? '✖ ملغي' : stage.current < 0 ? '⏳ بانتظار تأكيد المطعم' : `📍 ${stage.steps[stage.current]}`}</span>
+                    <div className="flex justify-between items-center gap-2 mb-1">
+                      <span className="font-black text-base" dir="ltr">#{o.orderId}</span>
+                      <span className={`text-[11px] font-black px-3 py-1 rounded-full whitespace-nowrap ${o.status === 'completed' ? 'bg-green-500/15 text-green-400' : o.status === 'cancelled' ? 'bg-red-500/15 text-red-400' : 'bg-amber-500/15 text-amber-400'}`}>{o.status === 'completed' ? 'مكتمل' : o.status === 'cancelled' ? 'ملغي' : 'قيد التنفيذ'}</span>
                     </div>
-                    <p className="text-xs text-[var(--bb-muted)] mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG') : ''} · {o.orderType === 'delivery' ? `توصيل (${o.area || o.zoneName || 'الشروق'})` : 'استلام من الفرع'}</p>
+                    <p className="text-xs text-[var(--bb-muted)] font-bold leading-relaxed mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}<br />{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
                     <div className="mb-4"><OrderStepper order={o} /></div>
                     {o.orderType === 'delivery' && Number(o.etaMinutes) > 0 && o.status !== 'completed' && o.status !== 'cancelled' && (
                       <p className="text-sm font-black text-[var(--bb-accent)] bg-[var(--bb-accent)]/10 border border-[var(--bb-accent)]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
@@ -1651,12 +1837,16 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
                         </div>
                       ))}
                     </div>
-                    <div className="flex justify-between items-center pt-3 border-t border-[var(--bb-border)] text-sm font-bold">
-                      <span>الإجمالي:</span><span className="text-[var(--bb-accent)] text-lg font-black">{o.grandTotal} ج.م</span>
+                    <div className="pt-3 border-t border-[var(--bb-border)]">
+                      <div className="flex justify-between items-center text-sm font-bold">
+                        <span className="text-[var(--bb-muted)]">إجمالي الطلب</span><span className="text-[var(--bb-accent)] text-lg font-black">{o.grandTotal} ج.م</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--bb-muted)] font-bold mt-1">{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
                     </div>
                     {o.status === 'completed' && Number(o.loyaltyPointsEarned) > 0 && <p className="text-xs text-green-400 font-bold mt-2">🎉 تم إضافة {o.loyaltyPointsEarned} نقطة، تقدر تستبدلهم بخصم</p>}
                     <div className="flex gap-2 mt-4 flex-wrap">
-                      <button onClick={() => reorder(o)} className="flex-1 min-w-[140px] bg-[#FF4500] text-white font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">🔁 اطلب تاني</button>
+                      <button onClick={() => reorder(o)} className="flex-1 min-w-[140px] bg-[#FF4500] text-white font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">🔁 إعادة الطلب</button>
+                      <button onClick={() => navigate(`/track/${encodeURIComponent(o.orderId)}`)} className="flex-1 min-w-[140px] bg-transparent text-[var(--bb-text)] border-[1.5px] border-[var(--bb-border)] font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">عرض الطلب</button>
                     </div>
                     {o.status === 'completed' && (o.rating ? (
                       <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
@@ -2364,6 +2554,7 @@ function App() {
           <Route path="/reports" element={<Suspense fallback={<BahbahLoader />}><CampaignReportsPage /></Suspense>} />
           <Route path="/accountant" element={<Suspense fallback={<BahbahLoader />}><AccountantPage /></Suspense>} />
           <Route path="/cart" element={<CartPage cart={cart} setCart={setCart} lang={lang} storeStatus={storeStatus} />} />
+          <Route path="/track/:orderId" element={<TrackOrderPage menuItems={menuItems} lang={lang} />} />
           <Route path="/my-orders" element={<MyOrdersPage cart={cart} setCart={setCart} menuItems={menuItems} lang={lang} />} />
         </Routes>
       </div>
