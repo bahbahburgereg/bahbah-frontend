@@ -875,3 +875,4 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     </div>
   );
 };
+//123
