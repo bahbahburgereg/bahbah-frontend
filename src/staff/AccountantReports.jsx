@@ -249,18 +249,18 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
   };
   const downloadCatalogXlsx = () => {
     if (!catalog) return;
-    const rows = catalog.map((it) => [it.restaurant || '', it.code ?? '—', it.name, it.nameAr || it.name, it.category, it.price, it.available ? 'متاح' : 'موقوف']);
+    const rows = catalog.map((it) => [it.restaurant || '', it.code ?? '—', it.name, it.nameAr || it.name, it.category, it.price, it.talabatPrice, it.available ? 'متاح' : 'موقوف']);
     const boxRows = (catalogBox || []).map((b) => [b.restaurant || '', b.code ?? '—', b.name]);
-    const variantRowsXlsx = (catalogVariants || []).map((v) => [v.restaurant || '', v.code ?? '—', v.baseName + (v.baseCode != null ? ` (${v.baseCode})` : ''), v.variant, v.category || '']);
+    const variantRowsXlsx = (catalogVariants || []).map((v) => [v.restaurant || '', v.code ?? '—', v.baseName + (v.baseCode != null ? ` (${v.baseCode})` : ''), v.variant, v.category || '', v.price, v.talabatPrice]);
     const extraSections = [];
     if (boxRows.length) extraSections.push({ title: '📦 محتويات البوكسات وأكوادها', headers: ['المطعم', 'الرمز', 'اسم المحتوى'], rows: boxRows });
-    if (variantRowsXlsx.length) extraSections.push({ title: '🔢 أكواد المقاسات والأنواع', headers: ['المطعم', 'الرمز', 'الصنف الأساسي', 'المقاس / النوع', 'التصنيف'], rows: variantRowsXlsx });
+    if (variantRowsXlsx.length) extraSections.push({ title: '🔢 أكواد المقاسات والأنواع', headers: ['المطعم', 'الرمز', 'الصنف الأساسي', 'المقاس / النوع', 'التصنيف', 'سعر الفرع (ج)', 'سعر طلبات (ج)'], rows: variantRowsXlsx });
     const bytes = buildXlsx({
       sheetName: 'دليل الأصناف',
       title: `${scopeTitle} — دليل الأصناف والأكواد`,
       subtitle: `اتعمل بتاريخ ${new Date().toLocaleString('ar-EG')} · ${catalog.length} صنف`,
-      headers: ['المطعم', 'الرمز', 'اسم الصنف', 'الاسم بالعربي', 'التصنيف', 'السعر (ج)', 'الحالة'],
-      rows, widths: [16, 10, 36, 36, 20, 14, 12], moneyCols: [5], intCols: [1],
+      headers: ['المطعم', 'الرمز', 'اسم الصنف', 'الاسم بالعربي', 'التصنيف', 'سعر الفرع (ج)', 'سعر طلبات (ج)', 'الحالة'],
+      rows, widths: [16, 10, 36, 36, 20, 14, 14, 12], moneyCols: [5, 6], intCols: [1],
       totals: null, summary: null,
       extraSections,
     });
@@ -497,7 +497,7 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
               <>
                 <p className="text-sm text-zinc-300 font-bold">{catalog.length} صنف مسجل</p>
                 <div className="overflow-x-auto -mx-1 px-1">
-                  <table className="w-full min-w-[780px] border-collapse text-sm">
+                  <table className="w-full min-w-[900px] border-collapse text-sm">
                     <thead>
                       <tr className={yellowHead}>
                         <th className="text-right font-black py-2.5 px-3">المطعم</th>
@@ -505,7 +505,8 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                         <th className="text-right font-black py-2.5 px-3">اسم الصنف</th>
                         <th className="text-right font-black py-2.5 px-3">الاسم بالعربي</th>
                         <th className="text-right font-black py-2.5 px-3">التصنيف</th>
-                        <th className="text-left font-black py-2.5 px-3">السعر (ج)</th>
+                        <th className="text-left font-black py-2.5 px-3">سعر الفرع (ج)</th>
+                        <th className="text-left font-black py-2.5 px-3">سعر طلبات (ج)</th>
                         <th className="text-center font-black py-2.5 px-3">الحالة</th>
                       </tr>
                     </thead>
@@ -518,6 +519,7 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                           <td className="py-2.5 px-3 text-zinc-200 font-bold">{it.nameAr || it.name}</td>
                           <td className="py-2.5 px-3 text-zinc-200">{it.category}</td>
                           <td className="py-2.5 px-3 text-zinc-200 font-bold whitespace-nowrap">{money(it.price)}</td>
+                          <td className="py-2.5 px-3 text-zinc-200 font-bold whitespace-nowrap">{money(it.talabatPrice)}</td>
                           <td className="py-2.5 px-3 text-center font-bold whitespace-nowrap">{it.available ? <span className="text-emerald-400">متاح</span> : <span className="text-red-400">موقوف</span>}</td>
                         </tr>
                       ))}
@@ -565,7 +567,7 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                       <>
                         <p className="text-sm text-zinc-300 font-bold mb-2">{catalogVariants.length} مقاس/نوع مسجل</p>
                         <div className="overflow-x-auto -mx-1 px-1">
-                          <table className="w-full min-w-[640px] border-collapse text-sm">
+                          <table className="w-full min-w-[820px] border-collapse text-sm">
                             <thead>
                               <tr className={yellowHead}>
                                 <th className="text-right font-black py-2.5 px-3">المطعم</th>
@@ -573,6 +575,8 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                                 <th className="text-right font-black py-2.5 px-3">الصنف الأساسي</th>
                                 <th className="text-right font-black py-2.5 px-3">المقاس / النوع</th>
                                 <th className="text-right font-black py-2.5 px-3">التصنيف</th>
+                                <th className="text-left font-black py-2.5 px-3">سعر الفرع (ج)</th>
+                                <th className="text-left font-black py-2.5 px-3">سعر طلبات (ج)</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -583,6 +587,8 @@ export const AccountantReports = ({ tokens, userName, onLogout, onOtherConnected
                                   <td className="py-2.5 px-3 text-zinc-200 font-bold">{v.baseName}{v.baseCode != null ? ` (${v.baseCode})` : ''}</td>
                                   <td className="py-2.5 px-3 text-zinc-200 font-bold">{v.variant}</td>
                                   <td className="py-2.5 px-3 text-zinc-200">{v.category || ''}</td>
+                                  <td className="py-2.5 px-3 text-zinc-200 font-bold whitespace-nowrap">{money(v.price)}</td>
+                                  <td className="py-2.5 px-3 text-zinc-200 font-bold whitespace-nowrap">{money(v.talabatPrice)}</td>
                                 </tr>
                               ))}
                             </tbody>
