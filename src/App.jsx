@@ -477,21 +477,41 @@ const ItemRow = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
   );
 };
 
-// ================= صفحة العروض (أصناف بخصم حقيقي بس) =================
+// ================= صفحة العروض والخصومات (قسمين منفصلين) =================
+// العروض: أصناف معلّمة «عرض» (isOffer) زي الوجبات المجمعة.
+// الخصومات: أصناف عليها نسبة خصم بس ومش معلّمة عرض.
 const OffersPage = ({ menuItems, lang, handleOpenItemDetails, cart, setCart }) => {
-  const offers = (menuItems || []).filter(i => (i.discount || 0) > 0);
+  const offers = (menuItems || []).filter(i => i.isOffer);
+  const discounts = (menuItems || []).filter(i => (i.discount || 0) > 0 && !i.isOffer);
+  const grid = (list) => (
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-6">
+      {list.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
+    </div>
+  );
   return (
     <section className="min-h-screen">
       <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-10 md:pt-14 pb-40">
         <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'HOT DEALS' : 'عروض نار'}</div>
-        <h1 className="text-4xl md:text-5xl font-black text-[var(--bb-text)] mt-1">{lang === 'en' ? 'Offers' : 'العروض'}</h1>
-        <p className="mt-2 text-[var(--bb-muted)] font-bold">{offers.length} {lang === 'en' ? 'discounted items — real prices, no tricks.' : 'صنف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.'}</p>
-        {offers.length === 0 ? (
+        <h1 className="text-4xl md:text-5xl font-black text-[var(--bb-text)] mt-1">{lang === 'en' ? 'Offers & Discounts' : 'العروض والخصومات'}</h1>
+        {offers.length === 0 && discounts.length === 0 ? (
           <div className="py-20 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] rounded-2xl bg-[var(--bb-surface)] mt-8">{lang === 'en' ? 'No offers right now.' : 'مفيش عروض دلوقتي.'}</div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-8">
-            {offers.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
-          </div>
+          <>
+            {offers.length > 0 && (
+              <div className="mt-10">
+                <h2 className="text-2xl md:text-3xl font-black text-[var(--bb-text)]">🔥 {lang === 'en' ? 'Offers' : 'العروض'}</h2>
+                <p className="mt-1 text-[var(--bb-muted)] font-bold">{lang === 'en' ? 'Special bundles made for you.' : 'وجبات وعروض مجمعة معمولة عشانك.'}</p>
+                {grid(offers)}
+              </div>
+            )}
+            {discounts.length > 0 && (
+              <div className="mt-14">
+                <h2 className="text-2xl md:text-3xl font-black text-[var(--bb-text)]">🏷️ {lang === 'en' ? 'Discounts' : 'الخصومات'}</h2>
+                <p className="mt-1 text-[var(--bb-muted)] font-bold">{discounts.length} {lang === 'en' ? 'discounted items — real prices, no tricks.' : 'صنف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.'}</p>
+                {grid(discounts)}
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>
@@ -2405,8 +2425,11 @@ function App() {
   const [logoClicks, setLogoClicks] = useState(0);
   const [isLoading, setIsLoading] = useState(!menuCache);
   const storeStatus = useStoreStatus();
-  // العروض الحقيقية بس: أصناف عليها خصم أكبر من صفر — لو مفيش، التاب والسكشن بيختفوا
-  const offerItems = menuItems.filter(i => (i.discount || 0) > 0);
+  // العروض: أصناف معلّمة «عرض» (isOffer) بس — بتظهر في الرئيسية وقسم العروض.
+  // الخصومات: أصناف عليها نسبة خصم ومش معلّمة عرض — قسم لوحدها في صفحة العروض.
+  const offerItems = menuItems.filter(i => i.isOffer);
+  const discountItems = menuItems.filter(i => (i.discount || 0) > 0 && !i.isOffer);
+  const hasOffersPage = offerItems.length > 0 || discountItems.length > 0;
   // أقل سعر لبرجر السماش (المنتج الرئيسي في الهيرو) — «يبدأ من 175»
   // سعر «من» لكل صنف = أقل سعر أساس موجب، أو أقل سعر اختيار في كل المجموعات
   const minPrice = (() => {
@@ -2636,7 +2659,7 @@ function App() {
           <ul className="hidden md:flex items-center gap-9">
             <li><Link to="/" className={`bb-nav-link${location.pathname === '/' ? ' active' : ''}`}>{lang === 'en' ? 'Home' : 'الرئيسية'}</Link></li>
             <li><Link to="/menu" className={`bb-nav-link${location.pathname === '/menu' ? ' active' : ''}`}>{lang === 'en' ? 'Menu' : 'المنيو'}</Link></li>
-            {offerItems.length > 0 && <li><Link to="/offers" className={`bb-nav-link${location.pathname === '/offers' ? ' active' : ''}`}>{lang === 'en' ? 'Offers' : 'العروض'}</Link></li>}
+            {hasOffersPage && <li><Link to="/offers" className={`bb-nav-link${location.pathname === '/offers' ? ' active' : ''}`}>{lang === 'en' ? 'Offers' : 'العروض'}</Link></li>}
             <li><Link to="/my-orders" className={`bb-nav-link${location.pathname === '/my-orders' ? ' active' : ''}`}>{lang === 'en' ? 'My Orders' : 'طلباتي'}</Link></li>
             <li><Link to="/cart" className={`bb-nav-link${location.pathname === '/cart' ? ' active' : ''}`}>{lang === 'en' ? 'Cart' : 'السلة'}</Link></li>
           </ul>
@@ -2802,7 +2825,7 @@ function App() {
         <p className="mt-6 text-xs text-[var(--bb-muted)] leading-relaxed">جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger</p>
       </footer>}
 
-      {!isStaffPage && <BottomBar lang={lang} cart={cart} hasOffers={offerItems.length > 0} />}
+      {!isStaffPage && <BottomBar lang={lang} cart={cart} hasOffers={hasOffersPage} />}
       {['/', '/menu', '/offers', '/my-orders'].includes(location.pathname) && <CustomerChatWidget hidden={!!selectedItemDetail} />}
     </div>
   );
