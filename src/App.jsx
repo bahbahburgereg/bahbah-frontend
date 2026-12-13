@@ -48,6 +48,29 @@ const clearCustomerSession = () => {
   try { localStorage.removeItem(CUSTOMER_SESSION_KEY); } catch {}
 };
 
+// طلبات سابقة من غير دخول: أرقام الأوردرات المحفوظة في المتصفح + آخر رقم تليفون اتكتب
+// (أرقام أوردرات بس — مفيش عنوان ولا أي بيانات عميل بتتخزن هنا)
+const MY_ORDER_IDS_KEY = 'myOrderIds';
+const MY_PHONE_KEY = 'myPhone';
+const readMyOrderIds = () => {
+  try { const v = JSON.parse(localStorage.getItem(MY_ORDER_IDS_KEY)); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+  catch { return []; }
+};
+const saveMyOrderId = (orderId) => {
+  try {
+    const id = String(orderId || '').trim();
+    if (!id) return;
+    const list = [id, ...readMyOrderIds().filter((x) => x !== id)].slice(0, 20);
+    localStorage.setItem(MY_ORDER_IDS_KEY, JSON.stringify(list));
+  } catch {}
+};
+const readMyPhone = () => {
+  try { return localStorage.getItem(MY_PHONE_KEY) || ''; } catch { return ''; }
+};
+const saveMyPhone = (phone) => {
+  try { if (phone) localStorage.setItem(MY_PHONE_KEY, phone); } catch {}
+};
+
 // توكن شات الضيف ("كول سنتر") — مفتاح منفصل تماماً عن جلسة الكاشير وجلسة العميل
 const CHAT_SESSION_KEY = 'bahbahChat';
 const readChatSession = () => {
@@ -1137,6 +1160,9 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     setCart([]);
     try { localStorage.removeItem(CART_STORAGE_KEY); } catch (e) {}
     setPlacedOrderId(savedOrderId);
+    // حفظ رقم الأوردر في المتصفح (من غير دخول) + آخر رقم تليفون — عشان صفحة "طلباتي" تعرضه المرة الجاية
+    saveMyOrderId(savedOrderId);
+    saveMyPhone(normalizeEgPhoneInput(savedOrder.customerPhone || customerPhone));
   };
 
   if (placedOrderId) {
@@ -1181,6 +1207,9 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
               const item = g.item;
               return (
                 <div key={g.key} className="py-4 border-b border-dashed border-[var(--bb-border)] last:border-b-0">
+                  <div className="flex gap-3 items-start">
+                    <img src={itemImg(item.image)} alt={itemNameAr(item, lang)} loading="lazy" decoding="async" className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shrink-0 bg-[var(--bb-surface2)] border border-[var(--bb-border)]" />
+                    <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-start gap-3">
                     <h4 className="text-base font-bold text-[var(--bb-text)] min-w-0 flex-1"><span className="text-[#FF4500] font-black">{g.qty}- </span>{itemNameAr(item, lang)}</h4>
                     <span className="font-black text-[var(--bb-accent)] whitespace-nowrap shrink-0">{item.price * g.qty} {ct.curShort}</span>
@@ -1196,6 +1225,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
                     </div>
                     {g.qty > 1 && <span className="text-xs text-[var(--bb-muted)]">{ct.perUnit(item.price)}</span>}
                     <button type="button" onClick={() => removeGroup(g)} aria-label={ct.remove} className="w-10 h-10 rounded-full bg-red-500/10 text-red-400 text-xl font-black flex items-center justify-center shrink-0">×</button>
+                  </div>
+                    </div>
                   </div>
                 </div>
               );
@@ -1669,12 +1700,23 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
   };
 
   useEffect(() => { if (session?.token) loadMe(session.token); }, []);
+  // من غير دخول: أوردرات المتصفح المحفوظة + بحث تلقائي برقم التليفون المحفوظ (لو موجود)
+  useEffect(() => {
+    if (session?.token) return;
+    loadSavedOrders();
+    const savedPhone = readMyPhone();
+    if (isEgMobile(normalizeEgPhoneInput(savedPhone))) { setPhoneLookup(normalizeEgPhoneInput(savedPhone)); runPhoneLookup(savedPhone, true); }
+  }, []);
   // تتبع الأوردر: تحديث تلقائي كل 20 ثانية والصفحة مفتوحة (من غير ما يظهر "بنحمّل...")
   useEffect(() => {
-    if (!session?.token) return;
-    const t = setInterval(() => loadMe(session.token, true), 20000);
+    if (session?.token) {
+      const t = setInterval(() => loadMe(session.token, true), 20000);
+      return () => clearInterval(t);
+    }
+    if (!lookedUpPhone) return;
+    const t = setInterval(() => runPhoneLookup(lookedUpPhone, true), 20000);
     return () => clearInterval(t);
-  }, [session?.token]);
+  }, [session?.token, lookedUpPhone]);
 
   const handleLogin = async () => {
     const phone = normalizeEgPhoneInput(loginPhone);
@@ -1693,6 +1735,56 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
   };
 
   const handleLogout = () => { clearCustomerSession(); setSession(null); setProfile(null); setOrders([]); };
+
+  // ===== طلبات سابقة من غير دخول (الأساسي: بحث برقم التليفون) =====
+  const [phoneLookup, setPhoneLookup] = useState(() => readMyPhone());
+  const [phoneOrders, setPhoneOrders] = useState([]);
+  const [phoneLoading, setPhoneLoading] = useState(false);
+  const [phoneError, setPhoneError] = useState('');
+  const [phoneLookedUp, setPhoneLookedUp] = useState(false);
+  const [lookedUpPhone, setLookedUpPhone] = useState('');
+  const [savedOrders, setSavedOrders] = useState([]);
+  const [showLogin, setShowLogin] = useState(false);
+
+  // البحث برقم التليفون بس — من غير رقم سري. الرد مفيهوش عنوان ولا رابط موقع.
+  const runPhoneLookup = async (rawPhone, quiet = false) => {
+    const phone = normalizeEgPhoneInput(rawPhone);
+    if (!isEgMobile(phone)) { setPhoneError('اكتب رقم موبايل صحيح (11 رقم بيبدأ بـ 01).'); setPhoneOrders([]); setPhoneLookedUp(false); setLookedUpPhone(''); return; }
+    if (!quiet) setPhoneLoading(true);
+    setPhoneError('');
+    try {
+      const r = await fetch(`${API_BASE}/api/orders/by-phone/${encodeURIComponent(phone)}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setPhoneError(d.error || 'تعذر تحميل الطلبات، حاول تاني.'); setPhoneOrders([]); }
+      else { setPhoneOrders(Array.isArray(d.orders) ? d.orders : []); saveMyPhone(phone); }
+      setPhoneLookedUp(true);
+      setLookedUpPhone(phone);
+    } catch { setPhoneError('تعذر الاتصال بالسيرفر، حاول تاني.'); setPhoneOrders([]); }
+    if (!quiet) setPhoneLoading(false);
+  };
+
+  // أوردرات المتصفح ده (أرقام محفوظة محلياً) — بتتجاب من صفحة التتبع العامة
+  const loadSavedOrders = async () => {
+    const ids = readMyOrderIds();
+    if (ids.length === 0) { setSavedOrders([]); return; }
+    const out = [];
+    for (const id of ids) {
+      try {
+        const r = await fetch(`${API_BASE}/api/orders/track/${encodeURIComponent(id)}`);
+        if (!r.ok) continue;
+        const d = await r.json().catch(() => null);
+        if (d && d.orderId) out.push(d);
+      } catch {}
+    }
+    setSavedOrders(out);
+  };
+
+  // دمج نتائج التليفون مع أوردرات المتصفح — من غير تكرار، الأحدث الأول
+  const noLoginOrders = (() => {
+    const map = new Map();
+    [...phoneOrders, ...savedOrders].forEach((o) => { if (o?.orderId && !map.has(o.orderId)) map.set(o.orderId, o); });
+    return [...map.values()].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  })();
 
   // بحث برقم الأوردر: بيفتح صفحة التتبع العامة بالرقم اللي اتكتب
   const goTrackSearch = () => { const v = String(trackSearch || '').trim(); if (v) navigate(`/track/${encodeURIComponent(v)}`); };
@@ -1758,17 +1850,108 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
     else setNotice('مفيش أصناف في الأوردر ده.');
   };
 
+  // كروت الأوردرات (نفس الشكل للداخل واللي من غير دخول) — الكارت مبيعرضش عنوان أبداً
+  const renderOrderCards = (list, emptyText) => (
+    <>
+          {list.length === 0 ? (
+            <p className="text-[var(--bb-muted)] text-sm">{emptyText}</p>
+          ) : (
+            <div className="space-y-4">
+              {list.map((o) => {
+                const draft = ratingDraft[o.orderId] || { stars: o.rating?.stars || 0, comment: o.rating?.comment || '' };
+                return (
+                  <div key={o.orderId} className="anim-rise bg-[var(--bb-surface)] rounded-[2rem] p-6 border border-[var(--bb-border)]">
+                    <div className="flex justify-between items-center gap-2 mb-1">
+                      <span className="font-black text-base" dir="ltr">#{o.orderId}</span>
+                      <span className={`text-[11px] font-black px-3 py-1 rounded-full whitespace-nowrap ${o.status === 'completed' ? 'bg-green-500/15 text-green-400' : o.status === 'cancelled' ? 'bg-red-500/15 text-red-400' : 'bg-amber-500/15 text-amber-400'}`}>{o.status === 'completed' ? 'مكتمل' : o.status === 'cancelled' ? 'ملغي' : 'قيد التنفيذ'}</span>
+                    </div>
+                    <p className="text-xs text-[var(--bb-muted)] font-bold leading-relaxed mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}<br />{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
+                    <div className="mb-4"><OrderStepper order={o} /></div>
+                    {o.orderType === 'delivery' && Number(o.etaMinutes) > 0 && o.status !== 'completed' && o.status !== 'cancelled' && (
+                      <p className="text-sm font-black text-[var(--bb-accent)] bg-[var(--bb-accent)]/10 border border-[var(--bb-accent)]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
+                    )}
+                    <div className="space-y-1 mb-3">
+                      {(o.items || []).map((it, idx) => (
+                        <div key={idx} className="text-sm">
+                          <span className="text-[var(--bb-text)]">{it.quantity}× {itemNameAr({ name: it.name }, lang)}</span>
+                          <span className="text-[var(--bb-accent)]"> — {it.price * it.quantity} ج.م</span>
+                          {(it.modifiers || []).map((m, i) => (<p key={i} className="text-xs text-[var(--bb-muted)] pr-3">- {localizeModifierOption(m, lang)}</p>))}
+                          {it.notes && <p className="text-xs text-[var(--bb-accent)] pr-3">📝 {it.notes}</p>}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-3 border-t border-[var(--bb-border)]">
+                      <div className="flex justify-between items-center text-sm font-bold">
+                        <span className="text-[var(--bb-muted)]">إجمالي الطلب</span><span className="text-[var(--bb-accent)] text-lg font-black">{o.grandTotal} ج.م</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--bb-muted)] font-bold mt-1">{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
+                    </div>
+                    {o.status === 'completed' && Number(o.loyaltyPointsEarned) > 0 && <p className="text-xs text-green-400 font-bold mt-2">🎉 تم إضافة {o.loyaltyPointsEarned} نقطة، تقدر تستبدلهم بخصم</p>}
+                    <div className="flex gap-2 mt-4 flex-wrap">
+                      <button onClick={() => reorder(o)} className="flex-1 min-w-[140px] bg-[#FF4500] text-white font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">🔁 إعادة الطلب</button>
+                      <button onClick={() => navigate(`/track/${encodeURIComponent(o.orderId)}`)} className="flex-1 min-w-[140px] bg-transparent text-[var(--bb-text)] border-[1.5px] border-[var(--bb-border)] font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">عرض الطلب</button>
+                    </div>
+                    {session?.token && o.status === 'completed' && (o.rating ? (
+                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
+                        <p className="text-sm font-bold mb-1">تقييمك للأوردر: <span className="text-amber-300">{'★'.repeat(Number(o.rating.stars))}{'☆'.repeat(Math.max(0, 5 - Number(o.rating.stars)))}</span></p>
+                        {o.rating.comment && <p className="text-xs text-[var(--bb-muted)]">💬 {o.rating.comment}</p>}
+                      </div>
+                    ) : (
+                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
+                        <p className="text-sm font-bold mb-2">قيّم الأوردر:</p>
+                        <div className="flex gap-1 mb-2">
+                          {[1, 2, 3, 4, 5].map(n => (
+                            <button key={n} type="button" onClick={() => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, stars: n } }))} className="text-3xl leading-none transition active:scale-125">{n <= (draft.stars || 0) ? '⭐' : '☆'}</button>
+                          ))}
+                        </div>
+                        <textarea value={draft.comment || ''} onChange={(e) => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, comment: e.target.value.slice(0, 300) } }))} placeholder="قولنا رأيك (اختياري)..." className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm mb-2" />
+                        <button onClick={() => submitRating(o)} disabled={ratingBusy === o.orderId} className="text-xs font-bold bg-[var(--bb-accent)] text-black px-4 py-2 rounded-xl disabled:opacity-60 transition active:scale-95">إرسال التقييم</button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+    </>
+  );
+
   if (!session?.token) {
     return (
-      <section className="px-6 py-12 max-w-xl mx-auto min-h-[60vh] bg-[var(--bb-bg)] text-[var(--bb-text)]">
-        <h2 className="text-3xl font-black text-[var(--bb-accent)] mb-4 border-b border-[var(--bb-border)] pb-4">📋 طلباتي</h2>
-        <p className="text-sm text-[var(--bb-muted)] mb-6 leading-relaxed">ادخل برقم تليفونك والرقم السري عشان تشوف بياناتك المحفوظة وطلباتك اللي فاتت، وتطلبها تاني بضغطة واحدة، وتقيّم الأوردرات.</p>
-        <div className="anim-sheet-in bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)] space-y-4">
-          <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم التليفون (11 رقم)</label><input type="text" inputMode="numeric" maxLength="11" value={loginPhone} onChange={(e) => setLoginPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
-          <div><label className="block text-xs text-[var(--bb-muted)] mb-1">الرقم السري</label><input type="password" inputMode="numeric" maxLength="6" value={loginPin} onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') handleLogin(); }} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
-          {loginError && <p className="text-sm text-red-400 font-bold">{loginError}</p>}
-          <button onClick={handleLogin} disabled={loginBusy} className="w-full bg-[#FF4500] text-white font-black text-lg py-4 rounded-2xl disabled:opacity-60 transition active:scale-[0.98]">{loginBusy ? '⏳ ...' : 'دخول'}</button>
-          <p className="text-[11px] text-[var(--bb-muted)] leading-relaxed">لسه معندكش رقم سري؟ اكتبه وانت بتطلب أوردرك الجاي من السلة (اختياري)، وبعدها هتقدر تدخل بيه هنا. ولو نسيته، كلّم المطعم على {RESTAURANT_PHONE}.</p>
+      <section className="px-6 py-12 max-w-4xl mx-auto min-h-screen bg-[var(--bb-bg)] text-[var(--bb-text)]">
+        <h2 className="text-3xl font-black text-[var(--bb-accent)] mb-6">📋 طلباتي</h2>
+        {notice && <p className="text-sm text-amber-300 mb-4">{notice}</p>}
+        <div className="anim-sheet-in bg-[var(--bb-surface)] rounded-[2.5rem] p-6 border border-[var(--bb-border)] mb-6">
+          <h3 className="text-lg font-black mb-1">شوف طلباتك برقم تليفونك</h3>
+          <p className="text-sm text-[var(--bb-muted)] mb-4 leading-relaxed">اكتب رقم التليفون اللي طلبت بيه — من غير رقم سري — وهتشوف طلباتك اللي فاتت وتقدر تعيد أي طلب. والعنوان هتكتبه بنفسك وانت بتطلب الأوردر الجاي.</p>
+          <div className="flex gap-2">
+            <input type="text" inputMode="numeric" maxLength="11" value={phoneLookup} onChange={(e) => setPhoneLookup(normalizeEgPhoneInput(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') runPhoneLookup(phoneLookup); }} placeholder="01xxxxxxxxx" className="flex-1 min-w-0 bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl px-4 py-3 text-[var(--bb-text)] text-sm" dir="ltr" />
+            <button onClick={() => runPhoneLookup(phoneLookup)} disabled={phoneLoading} className="bg-[#FF4500] text-white font-black px-6 rounded-2xl text-sm disabled:opacity-60 transition active:scale-[0.98]">{phoneLoading ? '⏳ ...' : 'عرض طلباتي'}</button>
+          </div>
+          {phoneError && <p className="text-sm text-red-400 font-bold mt-3">{phoneError}</p>}
+          {phoneLoading && <p className="text-sm text-[var(--bb-muted)] mt-3">⏳ بنحمّل طلباتك...</p>}
+        </div>
+        <h3 className="text-xl font-black mb-1">طلباتك السابقة</h3>
+        <p className="text-[13px] text-[var(--bb-muted)] mb-4">تابع طلباتك وأعد طلب مفضلاتك.</p>
+        <div className="flex gap-2 mb-5">
+          <input value={trackSearch} onChange={(e) => setTrackSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') goTrackSearch(); }} placeholder="مثال: BB-7350" className="flex-1 min-w-0 bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-2xl px-4 py-3 text-[var(--bb-text)] text-sm font-bold placeholder:text-[var(--bb-muted)] focus:outline-none focus:border-[#FF4500]" dir="ltr" style={{ textAlign: 'right' }} />
+          <button onClick={goTrackSearch} className="bg-[#FF4500] text-white font-black px-6 rounded-2xl text-sm transition active:scale-[0.98]">بحث</button>
+        </div>
+        {renderOrderCards(noLoginOrders, !phoneLookedUp && savedOrders.length === 0 ? 'اكتب رقم تليفونك فوق عشان تشوف طلباتك اللي فاتت.' : 'لسه مفيش أوردرات على الرقم ده.')}
+        <div className="mt-8 pt-6 border-t border-[var(--bb-border)]">
+          {!showLogin ? (
+            <button onClick={() => setShowLogin(true)} className="text-sm font-bold text-[var(--bb-accent)] underline">دخول بحسابك (نقاط وتقييم) — اختياري</button>
+          ) : (
+            <div className="anim-sheet-in bg-[var(--bb-surface)] rounded-[2.5rem] p-8 border border-[var(--bb-border)] space-y-4">
+              <h3 className="text-lg font-black">دخول بحسابك</h3>
+              <p className="text-sm text-[var(--bb-muted)] leading-relaxed">الدخول اختياري — عشان تشوف بياناتك المحفوظة ونقاطك وتقيّم أوردراتك. طلباتك السابقة ظاهرة فوق من غير دخول.</p>
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">رقم التليفون (11 رقم)</label><input type="text" inputMode="numeric" maxLength="11" value={loginPhone} onChange={(e) => setLoginPhone(normalizeEgPhoneInput(e.target.value))} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
+              <div><label className="block text-xs text-[var(--bb-muted)] mb-1">الرقم السري</label><input type="password" inputMode="numeric" maxLength="6" value={loginPin} onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') handleLogin(); }} className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-2xl p-4 text-[var(--bb-text)] text-sm" dir="ltr" /></div>
+              {loginError && <p className="text-sm text-red-400 font-bold">{loginError}</p>}
+              <button onClick={handleLogin} disabled={loginBusy} className="w-full bg-[#FF4500] text-white font-black text-lg py-4 rounded-2xl disabled:opacity-60 transition active:scale-[0.98]">{loginBusy ? '⏳ ...' : 'دخول'}</button>
+              <p className="text-[11px] text-[var(--bb-muted)] leading-relaxed">لسه معندكش رقم سري؟ اكتبه وانت بتطلب أوردرك الجاي من السلة (اختياري)، وبعدها هتقدر تدخل بيه هنا. ولو نسيته، كلّم المطعم على {RESTAURANT_PHONE}.</p>
+            </div>
+          )}
         </div>
       </section>
     );
@@ -1810,66 +1993,7 @@ const MyOrdersPage = ({ cart, setCart, menuItems, lang }) => {
             <input value={trackSearch} onChange={(e) => setTrackSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') goTrackSearch(); }} placeholder="مثال: BB-7350" className="flex-1 min-w-0 bg-[var(--bb-surface)] border border-[var(--bb-border)] rounded-2xl px-4 py-3 text-[var(--bb-text)] text-sm font-bold placeholder:text-[var(--bb-muted)] focus:outline-none focus:border-[#FF4500]" dir="ltr" style={{ textAlign: 'right' }} />
             <button onClick={goTrackSearch} className="bg-[#FF4500] text-white font-black px-6 rounded-2xl text-sm transition active:scale-[0.98]">بحث</button>
           </div>
-          {orders.length === 0 ? (
-            <p className="text-[var(--bb-muted)] text-sm">لسه مفيش أوردرات على الرقم ده.</p>
-          ) : (
-            <div className="space-y-4">
-              {orders.map((o) => {
-                const draft = ratingDraft[o.orderId] || { stars: o.rating?.stars || 0, comment: o.rating?.comment || '' };
-                return (
-                  <div key={o.orderId} className="anim-rise bg-[var(--bb-surface)] rounded-[2rem] p-6 border border-[var(--bb-border)]">
-                    <div className="flex justify-between items-center gap-2 mb-1">
-                      <span className="font-black text-base" dir="ltr">#{o.orderId}</span>
-                      <span className={`text-[11px] font-black px-3 py-1 rounded-full whitespace-nowrap ${o.status === 'completed' ? 'bg-green-500/15 text-green-400' : o.status === 'cancelled' ? 'bg-red-500/15 text-red-400' : 'bg-amber-500/15 text-amber-400'}`}>{o.status === 'completed' ? 'مكتمل' : o.status === 'cancelled' ? 'ملغي' : 'قيد التنفيذ'}</span>
-                    </div>
-                    <p className="text-xs text-[var(--bb-muted)] font-bold leading-relaxed mb-3">{o.createdAt ? new Date(o.createdAt).toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}<br />{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
-                    <div className="mb-4"><OrderStepper order={o} /></div>
-                    {o.orderType === 'delivery' && Number(o.etaMinutes) > 0 && o.status !== 'completed' && o.status !== 'cancelled' && (
-                      <p className="text-sm font-black text-[var(--bb-accent)] bg-[var(--bb-accent)]/10 border border-[var(--bb-accent)]/40 rounded-xl px-3 py-2 mb-4 text-center">🕐 هيوصلك خلال {Number(o.etaMinutes)} دقيقة</p>
-                    )}
-                    <div className="space-y-1 mb-3">
-                      {(o.items || []).map((it, idx) => (
-                        <div key={idx} className="text-sm">
-                          <span className="text-[var(--bb-text)]">{it.quantity}× {itemNameAr({ name: it.name }, lang)}</span>
-                          <span className="text-[var(--bb-accent)]"> — {it.price * it.quantity} ج.م</span>
-                          {(it.modifiers || []).map((m, i) => (<p key={i} className="text-xs text-[var(--bb-muted)] pr-3">- {localizeModifierOption(m, lang)}</p>))}
-                          {it.notes && <p className="text-xs text-[var(--bb-accent)] pr-3">📝 {it.notes}</p>}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="pt-3 border-t border-[var(--bb-border)]">
-                      <div className="flex justify-between items-center text-sm font-bold">
-                        <span className="text-[var(--bb-muted)]">إجمالي الطلب</span><span className="text-[var(--bb-accent)] text-lg font-black">{o.grandTotal} ج.م</span>
-                      </div>
-                      <p className="text-[11px] text-[var(--bb-muted)] font-bold mt-1">{o.orderType === 'delivery' ? 'توصيل - شامل رسوم التوصيل' : 'استلام من الفرع'}</p>
-                    </div>
-                    {o.status === 'completed' && Number(o.loyaltyPointsEarned) > 0 && <p className="text-xs text-green-400 font-bold mt-2">🎉 تم إضافة {o.loyaltyPointsEarned} نقطة، تقدر تستبدلهم بخصم</p>}
-                    <div className="flex gap-2 mt-4 flex-wrap">
-                      <button onClick={() => reorder(o)} className="flex-1 min-w-[140px] bg-[#FF4500] text-white font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">🔁 إعادة الطلب</button>
-                      <button onClick={() => navigate(`/track/${encodeURIComponent(o.orderId)}`)} className="flex-1 min-w-[140px] bg-transparent text-[var(--bb-text)] border-[1.5px] border-[var(--bb-border)] font-bold py-3 rounded-xl text-sm transition active:scale-[0.98]">عرض الطلب</button>
-                    </div>
-                    {o.status === 'completed' && (o.rating ? (
-                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
-                        <p className="text-sm font-bold mb-1">تقييمك للأوردر: <span className="text-amber-300">{'★'.repeat(Number(o.rating.stars))}{'☆'.repeat(Math.max(0, 5 - Number(o.rating.stars)))}</span></p>
-                        {o.rating.comment && <p className="text-xs text-[var(--bb-muted)]">💬 {o.rating.comment}</p>}
-                      </div>
-                    ) : (
-                      <div className="mt-4 pt-4 border-t border-[var(--bb-border)]">
-                        <p className="text-sm font-bold mb-2">قيّم الأوردر:</p>
-                        <div className="flex gap-1 mb-2">
-                          {[1, 2, 3, 4, 5].map(n => (
-                            <button key={n} type="button" onClick={() => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, stars: n } }))} className="text-3xl leading-none transition active:scale-125">{n <= (draft.stars || 0) ? '⭐' : '☆'}</button>
-                          ))}
-                        </div>
-                        <textarea value={draft.comment || ''} onChange={(e) => setRatingDraft(prev => ({ ...prev, [o.orderId]: { ...draft, comment: e.target.value.slice(0, 300) } }))} placeholder="قولنا رأيك (اختياري)..." className="w-full bg-[var(--bb-bg)] border border-[var(--bb-border)] rounded-xl p-3 text-sm mb-2" />
-                        <button onClick={() => submitRating(o)} disabled={ratingBusy === o.orderId} className="text-xs font-bold bg-[var(--bb-accent)] text-black px-4 py-2 rounded-xl disabled:opacity-60 transition active:scale-95">إرسال التقييم</button>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          {renderOrderCards(orders, 'لسه مفيش أوردرات على الرقم ده.')}
         </>
       )}
     </section>
@@ -2383,29 +2507,24 @@ function App() {
       if (item.addons?.length > 0) migratedGroups.push({ name: "الإضافات الاختيارية", min: 0, max: item.addons.length, options: item.addons });
     }
 
-    if (migratedGroups.length > 0) {
-      setSelectedItemDetail({ ...item, modifierGroups: migratedGroups });
-      // نختار أول حجم افتراضياً عشان السعر ميظهرش 0 أبداً (سعر الأساس = أول حجم)
-      const sizeIdx = migratedGroups.findIndex(g => /حجم|size/i.test(g.name || ''));
-      const sel = sizeIdx >= 0 && migratedGroups[sizeIdx].options?.length ? { [sizeIdx]: [0] } : {};
-      // الحرارة اللي اتختارت من الرئيسية بتتطبق هنا لو الصنف فيه مجموعة حرارة
-      const heatIdx = migratedGroups.findIndex(g => /hot|حار|حرارة|spicy|spice/i.test(g.name || ''));
-      if (heatIdx >= 0 && heatIdx !== sizeIdx) {
-        const opts = migratedGroups[heatIdx].options || [];
-        const normHeat = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const h = normHeat(homeHeat);
-        const hIdx = opts.findIndex(o => { const n = normHeat(o.name); return n && h && (n === h || n.includes(h) || h.includes(n)); });
-        if (hIdx >= 0) sel[heatIdx] = [hIdx];
-      }
-      setSelectedModifiers(sel);
-      setModalQty(1);
-      setItemNotes('');
-      track('ViewContent', { content_name: item.name, content_ids: [String(item._id)], content_type: 'product', value: getDiscountedPrice(item.price, item.discount), currency: 'EGP' });
-    } else {
-      const p = getDiscountedPrice(item.price, item.discount);
-      setCart([...cart, { ...item, cartId: Date.now() + Math.random(), price: p }]);
-      track('AddToCart', { content_name: item.name, content_ids: [String(item._id)], content_type: 'product', value: p, currency: 'EGP' });
+    // كل صنف بيفتح التفاصيل الأول (صورة كبيرة ووصف وكمية) — مفيش إضافة مباشرة للسلة
+    setSelectedItemDetail({ ...item, modifierGroups: migratedGroups });
+    // نختار أول حجم افتراضياً عشان السعر ميظهرش 0 أبداً (سعر الأساس = أول حجم)
+    const sizeIdx = migratedGroups.findIndex(g => /حجم|size/i.test(g.name || ''));
+    const sel = sizeIdx >= 0 && migratedGroups[sizeIdx].options?.length ? { [sizeIdx]: [0] } : {};
+    // الحرارة اللي اتختارت من الرئيسية بتتطبق هنا لو الصنف فيه مجموعة حرارة
+    const heatIdx = migratedGroups.findIndex(g => /hot|حار|حرارة|spicy|spice/i.test(g.name || ''));
+    if (heatIdx >= 0 && heatIdx !== sizeIdx) {
+      const opts = migratedGroups[heatIdx].options || [];
+      const normHeat = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const h = normHeat(homeHeat);
+      const hIdx = opts.findIndex(o => { const n = normHeat(o.name); return n && h && (n === h || n.includes(h) || h.includes(n)); });
+      if (hIdx >= 0) sel[heatIdx] = [hIdx];
     }
+    setSelectedModifiers(sel);
+    setModalQty(1);
+    setItemNotes('');
+    track('ViewContent', { content_name: item.name, content_ids: [String(item._id)], content_type: 'product', value: getDiscountedPrice(item.price, item.discount), currency: 'EGP' });
   };
 
   const handleModifierSelection = (gIndex, oIndex, groupMax) => {
