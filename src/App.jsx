@@ -483,35 +483,42 @@ const ItemRow = ({ item, lang, handleOpenItemDetails, cart, setCart }) => {
 const OffersPage = ({ menuItems, lang, handleOpenItemDetails, cart, setCart }) => {
   const offers = (menuItems || []).filter(i => i.isOffer);
   const discounts = (menuItems || []).filter(i => (i.discount || 0) > 0 && !i.isOffer);
-  const grid = (list) => (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-6">
-      {list.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
-    </div>
+  const [tab, setTab] = useState('offers');
+  const activeTab = tab === 'offers' && offers.length === 0 && discounts.length > 0 ? 'discounts'
+    : tab === 'discounts' && discounts.length === 0 && offers.length > 0 ? 'offers' : tab;
+  const list = activeTab === 'offers' ? offers : discounts;
+  const tabBtn = (key, label, count) => (
+    <button key={key} onClick={() => setTab(key)}
+      className={`flex-1 sm:flex-none px-6 py-3 rounded-2xl font-black text-lg border transition ${activeTab === key
+        ? 'bg-[var(--bb-accent)] text-white border-[var(--bb-accent)]'
+        : 'bg-[var(--bb-surface)] text-[var(--bb-text)] border-[var(--bb-border)]'}`}>
+      {label} <span className="text-sm opacity-80">({count})</span>
+    </button>
   );
   return (
     <section className="min-h-screen">
       <div className="max-w-[1200px] mx-auto px-5 md:px-8 pt-10 md:pt-14 pb-40">
         <div className="text-[var(--bb-accent)] font-black italic text-xl">{lang === 'en' ? 'HOT DEALS' : 'عروض نار'}</div>
         <h1 className="text-4xl md:text-5xl font-black text-[var(--bb-text)] mt-1">{lang === 'en' ? 'Offers & Discounts' : 'العروض والخصومات'}</h1>
-        {offers.length === 0 && discounts.length === 0 ? (
-          <div className="py-20 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] rounded-2xl bg-[var(--bb-surface)] mt-8">{lang === 'en' ? 'No offers right now.' : 'مفيش عروض دلوقتي.'}</div>
+        <div className="flex gap-3 mt-6">
+          {tabBtn('offers', lang === 'en' ? '🔥 Offers' : '🔥 العروض', offers.length)}
+          {tabBtn('discounts', lang === 'en' ? '🏷️ Discounts' : '🏷️ الخصومات', discounts.length)}
+        </div>
+        <p className="mt-4 text-[var(--bb-muted)] font-bold">
+          {activeTab === 'offers'
+            ? (lang === 'en' ? 'Special bundles made for you.' : 'وجبات وعروض مجمعة معمولة عشانك.')
+            : (lang === 'en' ? 'Discounted items — real prices, no tricks.' : 'أصناف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.')}
+        </p>
+        {list.length === 0 ? (
+          <div className="py-20 text-center text-[var(--bb-muted)] font-bold border border-[var(--bb-border)] rounded-2xl bg-[var(--bb-surface)] mt-8">
+            {activeTab === 'offers'
+              ? (lang === 'en' ? 'No offers right now.' : 'مفيش عروض دلوقتي.')
+              : (lang === 'en' ? 'No discounts right now.' : 'مفيش خصومات دلوقتي.')}
+          </div>
         ) : (
-          <>
-            {offers.length > 0 && (
-              <div className="mt-10">
-                <h2 className="text-2xl md:text-3xl font-black text-[var(--bb-text)]">🔥 {lang === 'en' ? 'Offers' : 'العروض'}</h2>
-                <p className="mt-1 text-[var(--bb-muted)] font-bold">{lang === 'en' ? 'Special bundles made for you.' : 'وجبات وعروض مجمعة معمولة عشانك.'}</p>
-                {grid(offers)}
-              </div>
-            )}
-            {discounts.length > 0 && (
-              <div className="mt-14">
-                <h2 className="text-2xl md:text-3xl font-black text-[var(--bb-text)]">🏷️ {lang === 'en' ? 'Discounts' : 'الخصومات'}</h2>
-                <p className="mt-1 text-[var(--bb-muted)] font-bold">{discounts.length} {lang === 'en' ? 'discounted items — real prices, no tricks.' : 'صنف بخصم حقيقي — أسعار حقيقية من غير لف ودوران.'}</p>
-                {grid(discounts)}
-              </div>
-            )}
-          </>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-6">
+            {list.map(item => <ItemCard key={item._id} item={item} lang={lang} handleOpenItemDetails={handleOpenItemDetails} cart={cart} setCart={setCart} />)}
+          </div>
         )}
       </div>
     </section>
