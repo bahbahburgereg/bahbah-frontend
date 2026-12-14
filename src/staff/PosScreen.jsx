@@ -639,7 +639,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
             : <button type="button" onClick={clearCart} className="text-xs bg-red-500/15 text-red-400 px-3 py-1.5 rounded-lg font-bold">🗑️ مسح الكل</button>}
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-[64px]">
+        <div className="flex-1 overflow-y-auto min-h-[96px]">
           {cart.length === 0 ? <p className="text-zinc-600 text-center py-10 text-sm">اختار أصناف من المنيو</p> : cart.map(l => (
             <div key={l.key} className="px-3 py-1.5 border-b border-[#1F0A0E]">
               <div className="flex items-center justify-between gap-2">
@@ -660,7 +660,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         </div>
 
         {/* الجزء السفلي — كارت واحد مجمّع (الخيار 1): نوع الطلب والدفع والخصم والكود واسم الشخص وبيانات التوصيل والمجموع والتأكيد */}
-        <div className="border-t border-[#1F0A0E] bg-[#100609] p-2 overflow-y-auto max-h-[64%]">
+        <div className="border-t border-[#1F0A0E] bg-[#100609] p-2 overflow-y-auto max-h-[52%]">
           <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-2.5 space-y-2 shadow">
             {/* نوع الطلب */}
             <div className="flex gap-2 items-start">
