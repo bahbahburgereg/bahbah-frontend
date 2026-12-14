@@ -808,21 +808,18 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               )}
             </div>
 
-            {/* المجموع */}
-            <div className="pt-1 space-y-1">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
+            {/* المجموع + التأكيد — ثابتة تحت الكارت زي نص كفتة، باينة من غير سكرول */}
+            <div className="sticky bottom-0 -mx-3 -mb-3 px-3 pt-3 pb-3 bg-[#100609] rounded-b-2xl border-t border-dashed border-[#1F0A0E]">
+              <div className="flex items-center justify-between text-xs text-zinc-400 gap-2">
                 <span>المجموع {itemsTotal} ج</span>
                 {effDiscountAmount > 0 && <span className="text-green-400 font-bold">{discountType === 'amount' ? `خصم: - ${discountAmount} ج` : `خصم ${discount}%: - ${discountAmount} ج`}</span>}
                 {fee > 0 && <span>توصيل {fee} ج</span>}
               </div>
-              <div className="flex items-center justify-between border-t border-dashed border-[#1F0A0E] pt-2">
-                <span className="font-black text-white text-sm">الإجمالي</span>
-                <span className="text-[#FFB800] text-2xl font-black whitespace-nowrap">{total} ج</span>
+              <div className="flex items-center gap-3 mt-2">
+                <div className="text-[#FFB800] text-3xl font-black whitespace-nowrap">{total} ج</div>
+                <button type="button" onClick={submit} disabled={busy || cart.length === 0} className={`flex-1 py-3.5 rounded-2xl font-black text-base transition ${busy || cart.length === 0 ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 text-white shadow-lg'}`}>{busy ? '...جاري الحفظ' : (editOrder ? '💾 حفظ التعديل' : '✅ تأكيد وإرسال للمطبخ')}</button>
               </div>
             </div>
-
-            {/* تأكيد */}
-            <button type="button" onClick={submit} disabled={busy || cart.length === 0} className={`w-full py-3.5 rounded-2xl font-black text-base transition ${busy || cart.length === 0 ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 text-white shadow-lg'}`}>{busy ? '...جاري الحفظ' : (editOrder ? '💾 حفظ التعديل' : '✅ تأكيد وإرسال للمطبخ')}</button>
           </div>
         </div>
       </div>
