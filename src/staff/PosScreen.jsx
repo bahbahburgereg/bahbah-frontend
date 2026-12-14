@@ -542,10 +542,10 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   };
 
   const typeBtn = (key, label) => (
-    <button type="button" onClick={() => chooseType(key)} className={`flex-1 py-3 rounded-xl font-black text-sm border transition ${orderType === key ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{label}</button>
+    <button type="button" onClick={() => chooseType(key)} className={`flex-1 py-2 rounded-xl font-black text-sm border transition ${orderType === key ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{label}</button>
   );
 
-  const inp = 'w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm';
+  const inp = 'w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-1.5 text-white text-sm';
 
   return (
     <div dir="rtl" className="relative flex gap-3 items-stretch" style={{ height: 'calc(100vh - 128px)', minHeight: 560 }}>
@@ -639,7 +639,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
             : <button type="button" onClick={clearCart} className="text-xs bg-red-500/15 text-red-400 px-3 py-1.5 rounded-lg font-bold">🗑️ مسح الكل</button>}
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-[110px]">
+        <div className="flex-1 overflow-y-auto min-h-[64px]">
           {cart.length === 0 ? <p className="text-zinc-600 text-center py-10 text-sm">اختار أصناف من المنيو</p> : cart.map(l => (
             <div key={l.key} className="px-3 py-1.5 border-b border-[#1F0A0E]">
               <div className="flex items-center justify-between gap-2">
@@ -660,8 +660,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         </div>
 
         {/* الجزء السفلي — كارت واحد مجمّع (الخيار 1): نوع الطلب والدفع والخصم والكود واسم الشخص وبيانات التوصيل والمجموع والتأكيد */}
-        <div className="border-t border-[#1F0A0E] bg-[#100609] p-3 overflow-y-auto max-h-[40%]">
-          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-3 space-y-3 shadow">
+        <div className="border-t border-[#1F0A0E] bg-[#100609] p-2 overflow-y-auto max-h-[64%]">
+          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-2.5 space-y-2 shadow">
             {/* نوع الطلب */}
             <div className="flex gap-2 items-start">
               <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">نوع الطلب</span>
