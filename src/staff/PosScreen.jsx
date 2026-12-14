@@ -660,7 +660,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         </div>
 
         {/* الجزء السفلي — كارت واحد مجمّع (الخيار 1): نوع الطلب والدفع والخصم والكود واسم الشخص وبيانات التوصيل والمجموع والتأكيد */}
-        <div className="border-t border-[#1F0A0E] bg-[#0D0708] p-3 overflow-y-auto max-h-[40%]">
+        <div className="border-t border-[#1F0A0E] bg-[#100609] p-3 overflow-y-auto max-h-[40%]">
           <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-3 space-y-3 shadow">
             {/* نوع الطلب */}
             <div className="flex gap-2 items-start">
@@ -673,7 +673,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                 </div>
                 {orderType === 'talabat' && <p className="text-[11px] text-orange-300 font-bold">🛍️ الأسعار دلوقتي هي أسعار طلبات</p>}
                 {orderType === 'talabat' && (
-                  <div className="bg-[#0D0708] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
+                  <div className="bg-[#100609] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
                     <input disabled={!!editOrder} value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم أوردر طلبات (اكتبه بإيدك)" className={inp} dir="ltr" />
                     <div className="grid grid-cols-2 gap-2">
                       <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم تليفون العميل *" autoComplete="tel" className={inp} dir="ltr" />
@@ -700,7 +700,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                   <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم العميل (اختياري — للإعلانات)" autoComplete="tel" className={inp} dir="ltr" />
                 )}
                 {!editOrder && orderType === 'delivery' && (
-                  <div className="bg-[#0D0708] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
+                  <div className="bg-[#100609] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم التليفون أولاً (إجباري) *" autoComplete="tel" className={inp} dir="ltr" />
                       <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل" autoComplete="name" className={inp} />
