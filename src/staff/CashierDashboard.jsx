@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
+import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
 
 // بيانات العميل الإلزامية قبل إتمام الطلب (المطبخ أولًا: يُحضَّر الطلب ولو نقصت، ولا يُتمّ قبل استكمالها)
 const missingCustomerData = (ord) => {
@@ -13,6 +13,7 @@ const missingCustomerData = (ord) => {
     if (blank(ord.customerPhone)) m.push('رقم الهاتف');
     if (blank(ord.customerAddress)) m.push('العنوان');
   } else if (ord.orderType === 'talabat') {
+    if (blank(ord.customerName) || String(ord.customerName).trim() === 'طلبات') m.push('الاسم');
     if (blank(ord.customerPhone)) m.push('رقم الهاتف');
   }
   return m;
@@ -218,6 +219,36 @@ const ReportBody = ({ order }) => {
   );
 };
 
+// طباعة أرشيف يوم: قائمة الطلبات المنتهية، والإجمالي يظهر للأدمن فقط
+const ArchiveBody = ({ order }) => {
+  const a = order.archive || { orders: [] };
+  const list = a.orders || [];
+  const row = (label, value, cls = '') => <div className={`rc-row ${cls}`}><span>{label}</span><span>{value}</span></div>;
+  return (
+    <div className="rc-day">
+      <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">أرشيف الطلبات</p><p className="rc-sub">{a.label || a.day || ''}</p></div>
+      <div className="rc-line" />
+      {row('عدد الطلبات المكتملة', list.filter(o => o.status === 'completed').length, 'rc-big')}
+      {list.map((o) => (
+        <div key={o._id || o.orderId} className="rc-day-block">
+          <div className="rc-line" />
+          {row(`#${o.orderId} · ${typeLabel(o)}${o.status === 'cancelled' ? ' · ملغي' : ''}`, money(o.grandTotal), 'rc-big')}
+          <div className="rc-small">{fmtDT(o.completedAt || o.cancelledAt || o.createdAt)}{o.customerName && o.customerName !== '-' && o.customerName !== 'طلبات' ? ` · ${o.customerName}` : ''}{o.customerPhone && o.customerPhone !== '-' ? ` · ${o.customerPhone}` : ''}</div>
+          {(o.items || []).map((it, i) => <div key={i} className="rc-row rc-small"><span>{it.quantity}× {it.name}</span><span>{money((Number(it.price) || 0) * (Number(it.quantity) || 0))}</span></div>)}
+          {o.paymentMethod && <div className="rc-small">{payText(o)}</div>}
+        </div>
+      ))}
+      {a.totals && (<>
+        <div className="rc-line" />
+        {row('إجمالي مبيعات اليوم', money(a.totals.total), 'rc-total')}
+        {row('رسوم التوصيل', money(a.totals.delivery))}
+      </>)}
+      <div className="rc-line" />
+      <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
+    </div>
+  );
+};
+
 const DayReportBody = ({ order }) => {
   const d = order.day || { shifts: [], totals: {} };
   const c = dayCashSummary(d);
@@ -326,7 +357,9 @@ ${RECEIPT_CSS}
         }
       `}</style>
 
-      {type === 'day' ? (
+      {type === 'archive' ? (
+        <ArchiveBody order={order} />
+      ) : type === 'day' ? (
         <DayReportBody order={order} />
       ) : type === 'report' ? (
         <ReportBody order={order} />
@@ -605,7 +638,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   // ===== الطباعة =====
   const [shiftClosings, setShiftClosings] = useState([]);
-  const [openDay, setOpenDay] = useState(null);
+  const [archiveDate, setArchiveDate] = useState(() => dayKeyOf(new Date()));
+  const [archiveData, setArchiveData] = useState(null); // { day, orders, totals? } — totals للأدمن فقط
+  const [archiveLoading, setArchiveLoading] = useState(false);
   const [printJob, setPrintJob] = useState(null);
   const [printTick, setPrintTick] = useState(0);
   const [autoPrint, setAutoPrint] = useState(() => {
@@ -696,7 +731,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
-      if (printJob.type !== 'report' && token && (printJob.order?._id || printJob.order?.orderId)) {
+      if (printJob.type !== 'report' && printJob.type !== 'archive' && token && (printJob.order?._id || printJob.order?.orderId)) {
         const printId = printJob.order._id || printJob.order.orderId;
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
@@ -793,6 +828,22 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       if (Array.isArray(data)) { setOrders(data); handleAutoPrint(data); }
     } catch (err) {}
   };
+
+  // أرشيف يوم مختار (كل الأيام) — الكاشير من غير إجمالي مبيعات اليوم
+  const fetchArchive = async (date) => {
+    setArchiveLoading(true);
+    try {
+      const res = await authFetch(`/api/orders/archive?date=${date}`);
+      const d = await res.json().catch(() => null);
+      if (res.ok && d && Array.isArray(d.orders)) setArchiveData(d);
+    } catch (err) {}
+    setArchiveLoading(false);
+  };
+  useEffect(() => {
+    if (!token || cashierTab !== 'archive') return;
+    fetchArchive(archiveDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, cashierTab, archiveDate]);
 
   // الوردية المفتوحة + تقرير X اللحظي
   const refreshShift = async () => {
@@ -1165,20 +1216,6 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   }, [token, soundReady, hasNewOrders]);
 
   const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled').sort((x, y) => (y.outForDeliveryAt ? 1 : 0) - (x.outForDeliveryAt ? 1 : 0));
-  const doneOrders = orders.filter(o => o.status === 'completed');
-  const cancelledOrders = orders.filter(o => o.status === 'cancelled');
-
-  const dayGroups = (() => {
-    const m = {};
-    doneOrders.forEach(o => { const k = dayKeyOf(o.completedAt || o.createdAt); (m[k] = m[k] || []).push(o); });
-    return Object.keys(m).sort().reverse().map(k => ({
-      key: k,
-      label: dayLabelOf(`${k}T12:00:00`),
-      orders: [...m[k]].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
-      ...sumOrders(m[k])
-    }));
-  })();
-
   const shiftOpen = shiftData ? !!shiftData.shift : null;
 
   const renderOrderCard = (ord) => {
@@ -1354,7 +1391,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         {tabBtn('pos', '🧾 كاشير (POS)')}
         {tabBtn('active', `🔥 الأوردرات النشطة (${activeOrders.length})`)}
         {tabBtn('shift', '🕒 الوردية والتقفيل')}
-        {tabBtn('archive', `📦 الأرشيف (${doneOrders.length + cancelledOrders.length})`)}
+        {tabBtn('archive', '📦 الأرشيف')}
         {tabBtn('stock', '🍽️ الأصناف المتاحة')}
         {isAdmin && tabBtn('staff', '👥 إدارة الكاشيرات')}
         {tabBtn('chat', `💬 رسايل العملاء${chatUnreadTotal > 0 ? ` (${chatUnreadTotal})` : ''}`)}
@@ -1377,43 +1414,47 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         />
       )}
 
-      {cashierTab === 'archive' && (
+      {cashierTab === 'archive' && (() => {
+        const archOrders = archiveData && archiveData.day === archiveDate ? archiveData.orders : [];
+        const archDone = archOrders.filter(o => o.status === 'completed');
+        const archCancelled = archOrders.filter(o => o.status === 'cancelled');
+        const archTotals = isAdmin ? (archiveData && archiveData.day === archiveDate ? archiveData.totals : null) : null;
+        return (
         <div className="space-y-6">
-          <p className="text-zinc-400 text-sm bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4">📌 أرشيف الأوردرات المكتملة حسب اليوم (للعرض والطباعة فقط). حسابات الوردية والدرج والتقفيل في تبويب <strong className="text-white">🕒 الوردية والتقفيل</strong>.</p>
-          {dayGroups.length === 0 ? (
-            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد أوردرات منتهية بعد.</p>
+          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
+            <div>
+              <p className="font-black text-white text-lg">📦 أرشيف الطلبات المنتهية</p>
+              <p className="text-zinc-400 text-sm mt-1">اختر اليوم لعرض جميع الطلبات المكتملة فيه وطباعتها. حسابات الوردية والدرج في تبويب <strong className="text-white">🕒 الوردية والتقفيل</strong>.</p>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input type="date" value={archiveDate} max={dayKeyOf(new Date())} onChange={(e) => { if (e.target.value) setArchiveDate(e.target.value); }} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" />
+              <button type="button" onClick={() => setArchiveDate(dayKeyOf(new Date()))} className="bg-zinc-700 hover:bg-zinc-600 px-4 py-2 rounded-xl text-sm font-bold text-white">اليوم</button>
+              <button type="button" disabled={archiveLoading || archOrders.length === 0} onClick={() => requestPrint({ archive: { day: archiveDate, label: dayLabelOf(`${archiveDate}T12:00:00`), orders: archOrders, totals: archTotals || undefined }, createdAt: new Date() }, 'archive')} className="bg-[#FF4500] disabled:opacity-50 px-4 py-2 rounded-xl text-sm font-bold text-white">🖨️ طباعة الأرشيف</button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-sm bg-[#100609] border border-[#1F0A0E] rounded-2xl px-5 py-4">
+            <span className="font-black text-white text-lg">📅 {dayLabelOf(`${archiveDate}T12:00:00`)}</span>
+            <span className="text-zinc-300">{archDone.length} طلب مكتمل</span>
+            {archCancelled.length > 0 && <span className="text-red-300">{archCancelled.length} ملغي</span>}
+            {archTotals && <span className="text-zinc-400">رسوم التوصيل {archTotals.delivery} ج</span>}
+            {archTotals && <span className="text-[#FFB800] text-xl font-black">إجمالي مبيعات اليوم {archTotals.total} ج</span>}
+          </div>
+          {archiveLoading ? (
+            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">جارٍ تحميل الأرشيف…</p>
+          ) : archDone.length === 0 ? (
+            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد طلبات مكتملة في هذا اليوم.</p>
           ) : (
-            dayGroups.map(g => {
-              const isOpen = (openDay === null ? dayGroups[0].key : openDay) === g.key;
-              return (
-                <div key={g.key} className="bg-[#100609] border border-[#1F0A0E] rounded-2xl overflow-hidden">
-                  <button type="button" onClick={() => setOpenDay(isOpen ? '' : g.key)} className="w-full flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-right hover:bg-[#180A0E] transition">
-                    <span className="font-black text-white text-lg">📅 {g.label}</span>
-                    <span className="flex items-center gap-4 text-sm">
-                      <span className="text-zinc-300">{g.count} أوردر</span>
-                      {isAdmin && <span className="text-zinc-400">توصيل {g.delivery} ج</span>}
-                      {isAdmin && <span className="text-[#FFB800] text-xl font-black">{g.total} ج</span>}
-                      <span className="text-zinc-400">{isOpen ? '▲' : '▼'}</span>
-                    </span>
-                  </button>
-                  {isOpen && (
-                    <div className="p-5 border-t border-[#1F0A0E] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 opacity-95">
-                      {g.orders.map(renderOrderCard)}
-                    </div>
-                  )}
-                </div>
-              );
-            })
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{archDone.map(renderOrderCard)}</div>
           )}
-
-          {cancelledOrders.length > 0 && (
+          {archCancelled.length > 0 && (
             <details className="bg-[#100609] border border-red-900/50 rounded-2xl p-4">
-              <summary className="cursor-pointer font-bold text-red-300">✖ أوردرات ملغية ({cancelledOrders.length})</summary>
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{cancelledOrders.map(renderOrderCard)}</div>
+              <summary className="cursor-pointer font-bold text-red-300">✖ طلبات ملغية ({archCancelled.length})</summary>
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{archCancelled.map(renderOrderCard)}</div>
             </details>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {cashierTab === 'stock' && (
         <div className="space-y-6">
@@ -1582,13 +1623,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             )}
             <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 {custModal.ord.orderType === 'talabat' ? 'رقم هاتف العميل' : 'رقم الهاتف أولًا'} <span className="text-red-400">*</span></p>
               <input autoFocus value={custModal.phone} onChange={(e) => setCustModal({ ...custModal, phone: normalizeEgPhoneInput(e.target.value) })} placeholder="01xxxxxxxxx" autoComplete="tel" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
+            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat') && (
+              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
+                <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
+            )}
             {(custModal.ord.orderType === 'delivery' || (custModal.ord.orderType === 'talabat' && custModal.ord.talabatDelivery === 'own')) && (
-              <>
-                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
-                  <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
-                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} <span className="text-red-400">*</span></p>
-                  <input value={custModal.address} onChange={(e) => setCustModal({ ...custModal, address: e.target.value })} placeholder="العنوان بالتفصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
-              </>
+              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} <span className="text-red-400">*</span></p>
+                <input value={custModal.address} onChange={(e) => setCustModal({ ...custModal, address: e.target.value })} placeholder="العنوان بالتفصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
             )}
             {custModal.ord.orderType === 'delivery' && (
               <>

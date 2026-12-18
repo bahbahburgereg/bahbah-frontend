@@ -508,14 +508,14 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       const areaFee = zone ? `${zone.name} · رسوم التوصيل ${fee} جنيه` : (fee > 0 ? `رسوم يدوية · رسوم التوصيل ${fee} جنيه` : '');
       return [who, areaFee].filter(Boolean).join(' · ');
     }
-    if (!custPhone.trim() && !(talabatDelivery === 'own' && (custName.trim() || address.trim()))) return '';
+    if (!custPhone.trim() && !custName.trim() && !(talabatDelivery === 'own' && address.trim())) return '';
     const base = `${talabatDelivery === 'own' ? '🚗 توصيل المطعم' : '🛵 توصيل طلبات'} · ${[custName.trim(), custPhone.trim()].filter(Boolean).join(' · ')}`;
     return talabatDelivery === 'own' ? `${base} · أجرة السائق ${talabatDriverFee || 60} ج` : base;
   })();
   const custModalTitles = {
     pickup: ['بيانات العميل — استلام', 'اختياري، إن أراد العميل ترك اسمه ورقمه.'],
     delivery: ['بيانات العميل — توصيل', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم والهاتف والعنوان إلزامية قبل إتمام الطلب.'],
-    talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل. رقم الهاتف إلزامي دائمًا، ومع توصيل المطعم الاسم والعنوان إلزاميان أيضًا قبل إتمام الطلب.']
+    talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل. الاسم ورقم الهاتف إلزاميان دائمًا، ومع توصيل المطعم العنوان إلزامي أيضًا قبل إتمام الطلب.']
   };
 
   const typeBtn = (key, label) => (
@@ -790,12 +790,12 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                     <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-3 rounded-xl text-sm font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل المطعم</button>
                   </div>
                 </div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
+                  <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم هاتف العميل <span className="text-red-400">*</span></p>
                   <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
                 {talabatDelivery === 'own' && (
                   <>
-                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
-                      <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان <span className="text-red-400">*</span></p>
                       <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل" className={inp} /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">أجرة السائق (جنيه) <span className="text-red-400">*</span></p>
