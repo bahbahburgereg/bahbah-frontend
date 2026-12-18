@@ -295,8 +295,44 @@ const sendPixelToServer = (eventName, eventId, customData) => {
     fetch(`${API_BASE}/api/pixel/event`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ eventName, eventId, fbp: getPixelCookie('_fbp'), fbc: getPixelCookie('_fbc'), customData: customData || undefined, eventSourceUrl: window.location.href }),
+      body: JSON.stringify({ eventName, eventId, fbp: getPixelCookie('_fbp'), fbc: getPixelCookie('_fbc'), fbclid: (readAttribution() || {}).fbclid || '', customData: customData || undefined, eventSourceUrl: window.location.href }),
     }).catch(() => {});
+  } catch (e) {}
+};
+// Purchase من المتصفح بعد حفظ الأوردر — بنفس eventID بتاع السيرفر (purchase_<orderId>)
+// عشان ميتا تدمج نسخة المتصفح ونسخة CAPI وتعدّها مرة واحدة، ويظهر فورًا في Test Events.
+// بيتبعت fbq بس (مش /api/pixel/event — السيرفر بيرفض Purchase من العميل وبيبعته هو CAPI).
+// مرة واحدة لكل أوردر: بنحفظ رقم الأوردر في localStorage عشان الريفريش/إعادة المحاولة متكررش الحدث.
+const PURCHASE_FIRED_KEY = 'bahbahPurchaseFired';
+const trackPurchaseOnce = (order) => {
+  try {
+    const orderId = String(order?.orderId || '');
+    if (!orderId) return;
+    let fired = [];
+    try { fired = JSON.parse(localStorage.getItem(PURCHASE_FIRED_KEY)) || []; } catch (e) {}
+    if (!Array.isArray(fired)) fired = [];
+    if (fired.includes(orderId)) return;
+    const items = Array.isArray(order.items) ? order.items : [];
+    const data = {
+      value: Number(order.grandTotal) || 0,
+      currency: 'EGP',
+      content_type: 'product',
+      content_ids: items.map((it) => String(it.itemId || it._id || '')).filter(Boolean),
+      num_items: items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0),
+      order_id: orderId,
+    };
+    let tries = 0;
+    const fire = () => {
+      try {
+        if (window.fbq) {
+          window.fbq('track', 'Purchase', data, { eventID: `purchase_${orderId}` });
+          try { localStorage.setItem(PURCHASE_FIRED_KEY, JSON.stringify([...fired, orderId].slice(-50))); } catch (e) {}
+        } else if (++tries <= 10) {
+          setTimeout(fire, 500);
+        }
+      } catch (e) {}
+    };
+    fire();
   } catch (e) {}
 };
 
@@ -1125,6 +1161,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       ...(loyaltyBlocks > 0 && !promoApplied ? { loyaltyPointsUsed: loyaltyBlocks * 100 } : {}),
       ...(customerPin.trim() ? { pin: customerPin.trim() } : {}),
       attribution: readAttribution(),
+      pixel: { fbp: getPixelCookie('_fbp'), fbc: getPixelCookie('_fbc') },
       location: orderType === 'delivery' && loc ? { lat: Number(loc.lat), lng: Number(loc.lng) } : undefined
     };
 
@@ -1178,7 +1215,8 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     if (Number(savedOrder.discountAmount) > 0) message += `🏷️ *الخصم:* ${savedOrder.discountAmount} ج${savedOrder.promoCode ? ` (كود ${savedOrder.promoCode})` : savedOrder.loyaltyPointsUsed ? ' (نقاط ولاء)' : ''}\n`;
     if (savedOrder.orderType === 'delivery') message += `🚚 *سعر التوصيل:* ${savedDeliveryFee} ج\n`;
     message += `💰 *الإجمالي النهائي: ${savedGrandTotal} جنيه*\n`;
-    // Meta Pixel: Purchase بيتبعت من السيرفر بس بعد تأكيد الأوردر (CAPI) — الواجهة مبتبعتوش خالص
+    // Meta Pixel: Purchase من المتصفح فورًا + من السيرفر CAPI بنفس eventID — ميتا تدمجهم مرة واحدة
+    trackPurchaseOnce(savedOrder);
 
     const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
     if (waWindow) waWindow.location.href = whatsappUrl;
