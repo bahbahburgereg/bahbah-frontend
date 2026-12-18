@@ -573,8 +573,8 @@ export const dayLines = (v, drawer) => {
   if (n(v.talabatVisa) > 0) L.push(['طلبات فيزا', money(v.talabatVisa)]);
   const advances = n(v.advancesTotal);
   const otherExpenses = v.otherExpensesTotal !== undefined ? n(v.otherExpensesTotal) : Math.max(0, n(v.expensesTotal) - advances);
-  if (advances > 0) L.push(['السلف', money(advances)]);
-  if (otherExpenses > 0) L.push(['مصروفات (من الدرج)', money(otherExpenses)]);
+  L.push(['السلف', money(advances)]);
+  L.push(['مصروفات (من الدرج)', money(otherExpenses)]);
   if (n(v.cancelled) > 0) L.push([`ملغي (${v.cancelled})`, money(v.cancelledTotal)]);
   if (drawer) { L.push(['رصيد الافتتاح', money(v.openingCash)], ['المتوقع في الدرج', money(v.expectedCash)]); }
   return L;
