@@ -365,13 +365,13 @@ export const PAY_LABELS = { cash: 'كاش', visa: 'فيزا', instapay: 'انس�
 export const typeLabel = (o) => (o.orderType === 'delivery' ? '🛵 توصيل' : o.orderType === 'talabat' ? `🛍️ طلبات${o.talabatNo ? ' #' + o.talabatNo : ''}` : '🏪 استلام');
 
 export const paySplit = (list) => {
-  const payments = {}; let talabat = 0; let talabatCash = 0; let talabatVisa = 0; let discounts = 0;
+  const payments = {}; let talabat = 0; let talabatCash = 0; let talabatCashInDrawer = 0; let talabatVisa = 0; let discounts = 0;
   list.forEach(o => {
     discounts += Number(o.discountAmount) || 0;
     const amount = Number(o.grandTotal) || 0;
     if (o.orderType === 'talabat') {
       talabat += amount;
-      if (o.paymentMethod === 'cash') { talabatCash += amount; payments.cash = (payments.cash || 0) + amount; }
+      if (o.paymentMethod === 'cash') { talabatCash += amount; talabatCashInDrawer += amount; payments.cash = (payments.cash || 0) + amount; }
       else { talabatVisa += amount; }
       return;
     }
@@ -382,7 +382,7 @@ export const paySplit = (list) => {
       payments[m] = (payments[m] || 0) + (m === 'cash' ? Math.max(0, (Number(p.amount) || 0) - fee) : (Number(p.amount) || 0));
     });
   });
-  return { payments, talabat, talabatCash, talabatVisa, discounts };
+  return { payments, talabat, talabatCash, talabatCashInDrawer, talabatVisa, discounts };
 };
 
 export const sumOrders = (list) => ({
@@ -550,22 +550,44 @@ export const orderMapUrl = (order) => {
 
 export const dayTime = (v) => (v ? new Date(v).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '-');
 
+// فصل الكاش لسطرين كاملين: «كاش» (العادي بس) و«كاش طلبات» (اللي دخل الدرج فعلاً من طلبات).
+// talabatCashInDrawer جاي من السيرفر وبيساوي الجزء اللي اتحط في payments.cash من طلبات، فالمجموع = payments.cash بالظبط.
+// تقارير قديمة مخزّنة من غير الحقل: بنقرّب بـ talabatCash، وبنقصّه عند إجمالي الكاش عشان «كاش» مينزلش تحت الصفر والمجموع يفضل مظبوط.
+export const cashSplitOf = (v) => {
+  const n = (x) => Number(x) || 0;
+  const cash = n((v.payments || {}).cash);
+  const raw = v.talabatCashInDrawer !== undefined ? n(v.talabatCashInDrawer) : n(v.talabatCash);
+  const talabatInDrawer = Math.min(Math.max(0, raw), Math.max(0, cash));
+  return { cash: cash - talabatInDrawer, talabatInDrawer };
+};
+
 export const dayLines = (v, drawer) => {
   const n = (x) => Number(x) || 0;
   const p = v.payments || {};
-  const L = [['عدد الأوردرات', v.count || 0], ['إجمالي المبيعات', money(v.total)], ['رسوم توصيل للسواق', money(v.delivery)]];
+  const split = cashSplitOf(v);
+  const L = [['عدد الأوردرات', v.count || 0], ['إجمالي المبيعات', money(v.total)], ['أجرة توصيل (مش في المبيعات)', money(v.delivery)]];
   if (n(v.discounts) > 0) L.push(['خصومات', money(v.discounts)]);
-  L.push(['كاش', money(p.cash || 0)]);
-  if (n(v.talabatCash) > 0) L.push(['· منه طلبات كاش', money(v.talabatCash)]);
+  L.push(['كاش', money(split.cash)]);
+  if (split.talabatInDrawer > 0) L.push(['كاش طلبات', money(split.talabatInDrawer)]);
   L.push(['فيزا', money(p.visa || 0)], ['انستا باي', money(p.instapay || 0)], ['محفظة', money(p.wallet || 0)]);
   if (n(v.talabatVisa) > 0) L.push(['طلبات فيزا', money(v.talabatVisa)]);
-  if (n(v.expensesTotal) > 0) L.push(['مصروفات (من الدرج)', money(v.expensesTotal)]);
+  const advances = n(v.advancesTotal);
+  const otherExpenses = v.otherExpensesTotal !== undefined ? n(v.otherExpensesTotal) : Math.max(0, n(v.expensesTotal) - advances);
+  if (advances > 0) L.push(['السلف', money(advances)]);
+  if (otherExpenses > 0) L.push(['مصروفات (من الدرج)', money(otherExpenses)]);
   if (n(v.cancelled) > 0) L.push([`ملغي (${v.cancelled})`, money(v.cancelledTotal)]);
   if (drawer) { L.push(['رصيد الافتتاح', money(v.openingCash)], ['المتوقع في الدرج', money(v.expectedCash)]); }
   return L;
 };
 
 export const dayShiftSub = (s) => `${s.openedBy} · ${dayTime(s.openedAt)} ← ${s.isOpen ? 'لسه مفتوح' : dayTime(s.closedAt)}`;
+// ملخص اليوم المختصر: صافي كاش الشيفتين (اللي اتضاف للدرج بعد المصروفات) والمتوقع في الدرج آخر اليوم — زي نص كفتة بالظبط
+export const dayCashSummary = (d) => {
+  const sh = d.shifts || [];
+  const net = sh.reduce((sum, s) => sum + (Number(s.expectedCash) || 0) - (Number(s.openingCash) || 0), 0);
+  const last = sh.length ? (Number(sh[sh.length - 1].expectedCash) || 0) : 0;
+  return { net, last };
+};
 
 export const dayText = (d) => {
   const out = [`📅 تقرير يوم ${d.day} — ${RESTAURANT_NAME}`];
@@ -576,6 +598,8 @@ export const dayText = (d) => {
   if (d.outside) out.push('', `⚠️ ${d.outside.count} أوردر (${money(d.outside.total)}) من غير وردية، محسوبين في الإجمالي`);
   out.push('', '━━━━━━━━', 'إجمالي اليوم');
   dayLines(d.totals || {}, false).forEach(([a, b]) => out.push(`${a}: ${b}`));
+  const c = dayCashSummary(d);
+  out.push(`صافي كاش الشيفتين: ${money(c.net)}`, `المتوقع في الدرج آخر اليوم: ${money(c.last)}`);
   return out.join('\n');
 };
 
@@ -759,6 +783,7 @@ export const cmbMergeTotals = (a, b) => ({
   discounts: cmbNum(a?.discounts) + cmbNum(b?.discounts),
   talabat: cmbNum(a?.talabat) + cmbNum(b?.talabat),
   talabatCash: cmbNum(a?.talabatCash) + cmbNum(b?.talabatCash),
+  talabatCashInDrawer: cmbNum(a?.talabatCashInDrawer) + cmbNum(b?.talabatCashInDrawer),
   talabatVisa: cmbNum(a?.talabatVisa) + cmbNum(b?.talabatVisa),
   cancelled: cmbNum(a?.cancelled) + cmbNum(b?.cancelled),
   cancelledTotal: cmbNum(a?.cancelledTotal) + cmbNum(b?.cancelledTotal),
@@ -772,7 +797,7 @@ export const cmbMergeTotals = (a, b) => ({
 
 export const cmbMergeDay = (a, b) => {
   const days = { ...a };
-  for (const k of ['count', 'total', 'delivery', 'discounts', 'talabat', 'talabatCash', 'talabatVisa', 'cancelled', 'cancelledTotal', 'advancesTotal', 'advancesCount', 'expensesTotal', 'otherExpensesTotal', 'depositsTotal']) days[k] = cmbNum(a[k]) + cmbNum(b[k]);
+  for (const k of ['count', 'total', 'delivery', 'discounts', 'talabat', 'talabatCash', 'talabatCashInDrawer', 'talabatVisa', 'cancelled', 'cancelledTotal', 'advancesTotal', 'advancesCount', 'expensesTotal', 'otherExpensesTotal', 'depositsTotal']) days[k] = cmbNum(a[k]) + cmbNum(b[k]);
   days.payments = cmbMergePayments(a.payments, b.payments);
   days.advances = [...(a.advances || []), ...(b.advances || [])];
   days.expenses = [...(a.expenses || []), ...(b.expenses || [])];

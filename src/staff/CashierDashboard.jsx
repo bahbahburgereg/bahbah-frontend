@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, money, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
+import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, money, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
 import { QrSvg, SplitEditor, StaffLogin } from './shared';
 import { PosScreen } from './PosScreen';
 import { ShiftPanel } from './ShiftPanel';
@@ -99,6 +99,9 @@ const ReportBody = ({ order }) => {
   const talabatCash = num(r.talabatCash);
   const talabatVisa = r.talabatVisa !== undefined ? num(r.talabatVisa) : Math.max(0, num(r.talabat) - talabatCash);
   const hasTalabatSplit = r.talabatCash !== undefined || r.talabatVisa !== undefined;
+  const cashSplit = cashSplitOf(r);
+  const advancesTotal = r.advancesTotal !== undefined ? num(r.advancesTotal) : (r.expenses || []).filter((e) => e.category === 'advance' || /سلف/.test(String(e.reason || ''))).reduce((sum, e) => sum + num(e.amount), 0);
+  const otherExpensesTotal = r.otherExpensesTotal !== undefined ? num(r.otherExpensesTotal) : Math.max(0, num(r.expensesTotal) - advancesTotal);
   const net = r.grossSales ?? r.total; // التقارير القديمة كان netSales فيها مطروح منه المصروفات، فبنتجاهله
   const hasDrawer = r.openingCash !== undefined;
   const expected = m.expectedCash ?? r.expectedCash;
@@ -107,7 +110,8 @@ const ReportBody = ({ order }) => {
   const diffText = diff === null ? '' : Math.abs(diff) < 0.005 ? 'مظبوط ✓' : diff < 0 ? `عجز ${money(-diff)}` : `زيادة ${money(diff)}`;
 
   return (
-    <>
+    <div className="rc-shift">
+      <div className="rc-shift-block">
       <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">{order.title}</p></div>
       <div className="rc-line" />
       <div>من: {fmtDT(r.from)}</div>
@@ -121,36 +125,43 @@ const ReportBody = ({ order }) => {
       {row('رسوم توصيل للسواق', money(r.delivery))}
       {num(r.discounts) > 0 && row('خصومات اتحسبت فعلاً', money(r.discounts))}
       {num(r.cancelled) > 0 && row(`ملغي (${r.cancelled}) مش محسوب`, money(r.cancelledTotal))}
+      </div>
 
-      {(r.expenses || []).length > 0 && (<>
+      {(r.expenses || []).length > 0 && (
+        <div className="rc-shift-block">
         {section('المصروفات')}
         {r.expenses.map((e, i) => <div key={i} className="rc-row rc-small"><span>- {e.reason} ({e.by})</span><span>{money(e.amount)}</span></div>)}
+        {advancesTotal > 0 && row('السلف', money(advancesTotal))}
+        {advancesTotal > 0 && otherExpensesTotal > 0 && row('مصروفات (من الدرج)', money(otherExpensesTotal))}
         {row('إجمالي المصروفات', money(r.expensesTotal), 'rc-big')}
-      </>)}
+        </div>
+      )}
+      <div className="rc-shift-block">
       {section('طرق الدفع')}
-      {pays.cash !== undefined && row('كاش', money(pays.cash))}
-      {pays.cash !== undefined && hasTalabatSplit && talabatCash > 0 && <div className="rc-row rc-small"><span>· منه طلبات كاش</span><span>{money(talabatCash)}</span></div>}
+      {pays.cash !== undefined && row('كاش', money(cashSplit.cash))}
+      {pays.cash !== undefined && cashSplit.talabatInDrawer > 0 && row('كاش طلبات', money(cashSplit.talabatInDrawer))}
       {num(pays.visa) > 0 && row('فيزا', money(pays.visa))}
       {num(pays.instapay) > 0 && row('انستا باي', money(pays.instapay))}
       {num(pays.wallet) > 0 && row('محفظة', money(pays.wallet))}
       {(hasTalabatSplit ? talabatVisa > 0 : num(r.talabat) > 0) && row(hasTalabatSplit ? 'طلبات فيزا (مستحق من طلبات)' : 'طلبات', money(hasTalabatSplit ? talabatVisa : r.talabat))}
+      </div>
 
       {Object.keys(r.byType || {}).length > 0 && (
-        <>
+        <div className="rc-shift-block">
           {section('حسب نوع الأوردر')}
           {Object.entries(r.byType).map(([k, v]) => row(`${TYPE_LABELS[k] || k} (${v.count})`, money(v.total)))}
-        </>
+        </div>
       )}
 
       {Object.keys(r.byCashier || {}).length > 1 && (
-        <>
+        <div className="rc-shift-block">
           {section('حسب الكاشير')}
           {Object.entries(r.byCashier).map(([k, v]) => row(`${k} (${v.count})`, money(v.total)))}
-        </>
+        </div>
       )}
 
       {hasDrawer && (
-        <>
+        <div className="rc-shift-block">
           {section('حساب الدرج (كاش)')}
           {row('رصيد الافتتاح', money(r.openingCash))}
           {row('+ كاش المبيعات', money(pays.cash || 0))}
@@ -161,19 +172,19 @@ const ReportBody = ({ order }) => {
           {row('المتوقع في الدرج', money(expected), 'rc-big')}
           {hasCounted && row('اللي اتعدّ فعلاً', money(m.countedCash), 'rc-big')}
           {hasCounted && row('الفرق', diffText, 'rc-total')}
-        </>
+        </div>
       )}
-      {m.notes && <div className="rc-note">ملاحظة: {m.notes}</div>}
+      {m.notes && (<div className="rc-shift-block"><div className="rc-note">ملاحظة: {m.notes}</div></div>)}
 
       {(r.movements || []).length > 0 && (
-        <>
+        <div className="rc-shift-block">
           {section('حركات الدرج')}
           {r.movements.map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{money(mv.amount)}</span></div>)}
-        </>
+        </div>
       )}
 
       {m.showItems && (r.categories || []).length > 0 && (
-        <>
+        <div className="rc-shift-block">
           {section('جرد الأصناف المباعة')}
           {r.categories.map((c, i) => (
             <div key={i} style={{ marginTop: 6 }}>
@@ -181,24 +192,27 @@ const ReportBody = ({ order }) => {
               {(c.items || []).map((it, j) => <div key={j} className="rc-row rc-small"><span>{it.name}</span><span>× {it.qty}</span></div>)}
             </div>
           ))}
-        </>
+        </div>
       )}
 
+      <div className="rc-shift-block">
       <div className="rc-line" />
       <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
-    </>
+      </div>
+    </div>
   );
 };
 
 const DayReportBody = ({ order }) => {
   const d = order.day || { shifts: [], totals: {} };
+  const c = dayCashSummary(d);
   const row = (label, value, cls = '') => <div className={`rc-row ${cls}`}><span>{label}</span><span>{value}</span></div>;
   const lines = (v, drawer) => dayLines(v, drawer).map(([a, b], i) => <React.Fragment key={i}>{row(a, b, i === 1 ? 'rc-big' : '')}</React.Fragment>);
   return (
-    <>
+    <div className="rc-day">
       <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">تقرير اليوم {d.day}</p></div>
       {(d.shifts || []).map((s) => (
-        <div key={s.id}>
+        <div key={s.id} className="rc-day-block">
           <div className="rc-line" />
           <div className="rc-big rc-center">{s.label}</div>
           <div className="rc-center rc-sub">{dayShiftSub(s)}</div>
@@ -206,14 +220,63 @@ const DayReportBody = ({ order }) => {
         </div>
       ))}
       {d.outside && <div className="rc-note">⚠️ {d.outside.count} أوردر ({money(d.outside.total)}) من غير وردية، محسوبين في الإجمالي</div>}
-      <div className="rc-line" />
-      <div className="rc-big rc-center">إجمالي اليوم</div>
-      {dayLines(d.totals || {}, false).map(([a, b], i) => <React.Fragment key={i}>{row(a, b, i === 1 ? 'rc-total' : '')}</React.Fragment>)}
+      <div className="rc-day-block">
+        <div className="rc-line" />
+        <div className="rc-big rc-center">إجمالي اليوم</div>
+        {dayLines(d.totals || {}, false).map(([a, b], i) => <React.Fragment key={i}>{row(a, b, i === 1 ? 'rc-total' : '')}</React.Fragment>)}
+        {row('صافي كاش الشيفتين', money(c.net))}
+        <div className="rc-line" />
+        {row('المتوقع في الدرج آخر اليوم', money(c.last), 'rc-total')}
+      </div>
       <div className="rc-line" />
       <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
-    </>
+    </div>
   );
 };
+
+// CSS طباعة الريسيت/التقارير — بيُستخدم في الطباعة وفي قياس طول الريسيت قبل الطباعة
+// عشان الصفحة تبقى بطول المحتوى بالظبط والتقرير الطويل يطلع حتة واحدة من غير تقطيع
+const RECEIPT_CSS = `
+#receipt-print {
+  display: block; box-sizing: border-box; width: 60mm; margin: 0 auto; padding: 2mm 0 3mm;
+  background: #fff; color: #000; font-family: Tahoma, Arial, sans-serif;
+  font-size: 12px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; height: auto; overflow: visible;
+}
+#receipt-print .rc-center { text-align: center; }
+#receipt-print .rc-title { font-size: 24px; font-weight: 900; margin: 0; }
+#receipt-print .rc-sub { font-size: 12px; margin: 2px 0; }
+#receipt-print .rc-small { font-size: 11px; }
+#receipt-print .rc-line { border-top: 1px dashed #000; margin: 4px 0; }
+#receipt-print .rc-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
+#receipt-print table { width: 100%; border-collapse: collapse; }
+#receipt-print th { font-size: 12px; text-align: right; border-bottom: 1px solid #000; padding: 2px 0; }
+#receipt-print td { padding: 3px 0; vertical-align: top; }
+#receipt-print .rc-num { text-align: left; white-space: nowrap; padding-right: 4px; }
+#receipt-print .rc-total { font-size: 18px; font-weight: 900; }
+#receipt-print .rc-big { font-size: 15px; font-weight: 900; }
+#receipt-print .rc-kid { font-size: 28px; font-weight: 900; text-align: center; margin: 4px 0; }
+#receipt-print .rc-kitem { display: flex; gap: 8px; font-size: 18px; font-weight: 900; padding: 4px 0; border-bottom: 1px dotted #000; }
+#receipt-print .rc-kqty { min-width: 30px; }
+#receipt-print .rc-note { border: 2px solid #000; padding: 4px 6px; margin: 6px 0; font-size: 16px; font-weight: 900; }
+#receipt-print .rc-day { font-size: 11px; line-height: 1.3; }
+#receipt-print .rc-day .rc-title { font-size: 18px; }
+#receipt-print .rc-day .rc-big { font-size: 13px; }
+#receipt-print .rc-day .rc-sub { font-size: 11px; margin: 1px 0; }
+#receipt-print .rc-day .rc-line { margin: 2px 0; }
+#receipt-print .rc-day .rc-total { font-size: 15px; }
+#receipt-print .rc-day .rc-note { font-size: 12px; padding: 3px 5px; margin: 4px 0; }
+#receipt-print .rc-day-block { break-inside: auto; page-break-inside: auto; }
+#receipt-print .rc-shift { font-size: 11px; line-height: 1.3; }
+#receipt-print .rc-shift .rc-title { font-size: 18px; }
+#receipt-print .rc-shift .rc-big { font-size: 13px; }
+#receipt-print .rc-shift .rc-sub { font-size: 11px; margin: 1px 0; }
+#receipt-print .rc-shift .rc-line { margin: 2px 0; }
+#receipt-print .rc-shift .rc-total { font-size: 15px; }
+#receipt-print .rc-shift .rc-note { font-size: 12px; padding: 3px 5px; margin: 4px 0; }
+#receipt-print .rc-shift .rc-kid { font-size: 22px; margin: 2px 0; }
+#receipt-print .rc-shift-block { break-inside: auto; page-break-inside: auto; }
+#receipt-print .rc-day .rc-row, #receipt-print .rc-shift .rc-row { break-inside: avoid; }
+`;
 
 const Receipt80 = ({ order, type, cashierName }) => {
   if (!order) return null;
@@ -243,28 +306,8 @@ const Receipt80 = ({ order, type, cashierName }) => {
         @page { margin: 0; }
         @media print {
           body > *:not(#receipt-print) { display: none !important; }
-          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
-          #receipt-print {
-            display: block; box-sizing: border-box; width: 60mm; margin: 0 auto; padding: 2mm 0 3mm;
-            background: #fff; color: #000; font-family: Tahoma, Arial, sans-serif;
-            font-size: 12px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere;
-          }
-          #receipt-print .rc-center { text-align: center; }
-          #receipt-print .rc-title { font-size: 24px; font-weight: 900; margin: 0; }
-          #receipt-print .rc-sub { font-size: 12px; margin: 2px 0; }
-          #receipt-print .rc-small { font-size: 11px; }
-          #receipt-print .rc-line { border-top: 1px dashed #000; margin: 4px 0; }
-          #receipt-print .rc-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
-          #receipt-print table { width: 100%; border-collapse: collapse; }
-          #receipt-print th { font-size: 12px; text-align: right; border-bottom: 1px solid #000; padding: 2px 0; }
-          #receipt-print td { padding: 3px 0; vertical-align: top; }
-          #receipt-print .rc-num { text-align: left; white-space: nowrap; padding-right: 4px; }
-          #receipt-print .rc-total { font-size: 18px; font-weight: 900; }
-          #receipt-print .rc-big { font-size: 15px; font-weight: 900; }
-          #receipt-print .rc-kid { font-size: 28px; font-weight: 900; text-align: center; margin: 4px 0; }
-          #receipt-print .rc-kitem { display: flex; gap: 8px; font-size: 18px; font-weight: 900; padding: 4px 0; border-bottom: 1px dotted #000; }
-          #receipt-print .rc-kqty { min-width: 30px; }
-          #receipt-print .rc-note { border: 2px solid #000; padding: 4px 6px; margin: 6px 0; font-size: 16px; font-weight: 900; }
+          html, body { margin: 0 !important; padding: 0 !important; height: auto !important; background: #fff !important; }
+${RECEIPT_CSS}
         }
       `}</style>
 
@@ -612,6 +655,27 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   useEffect(() => {
     if (!printJob) return;
     const t1 = setTimeout(() => {
+      // قيس طول الريسيت/التقرير واعمل صفحة الطباعة بطوله بالظبط (80مم × الطول)
+      // عشان التقرير الطويل يطلع حتة واحدة على الرول من غير ما يتقسم على صفحتين
+      try {
+        const el = document.getElementById('receipt-print');
+        if (el) {
+          const measureStyle = document.createElement('style');
+          measureStyle.textContent = RECEIPT_CSS.replaceAll('#receipt-print', '#receipt-print.rc-measure')
+            + '\n#receipt-print.rc-measure { display: block !important; position: absolute !important; left: -9999px !important; top: 0 !important; visibility: hidden !important; }';
+          document.body.appendChild(measureStyle);
+          el.classList.add('rc-measure');
+          const h = el.scrollHeight;
+          el.classList.remove('rc-measure');
+          measureStyle.remove();
+          if (h > 0) {
+            let pageStyle = document.getElementById('receipt-page-size');
+            if (!pageStyle) { pageStyle = document.createElement('style'); pageStyle.id = 'receipt-page-size'; document.body.appendChild(pageStyle); }
+            const mm = Math.ceil(h * 25.4 / 96) + 6;
+            pageStyle.textContent = `@page { size: 80mm ${mm}mm; margin: 0; }`;
+          }
+        }
+      } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
       if (printJob.type !== 'report' && token && (printJob.order?._id || printJob.order?.orderId)) {
