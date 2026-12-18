@@ -573,8 +573,17 @@ export const dayLines = (v, drawer) => {
   if (n(v.talabatVisa) > 0) L.push(['طلبات فيزا', money(v.talabatVisa)]);
   const advances = n(v.advancesTotal);
   const otherExpenses = v.otherExpensesTotal !== undefined ? n(v.otherExpensesTotal) : Math.max(0, n(v.expensesTotal) - advances);
+  const detail = Array.isArray(v.expensesDetail) ? v.expensesDetail : [];
   L.push(['السلف', money(advances)]);
+  // تفصيل السلف بالاسم زي تقفيل الشيفت: «· سلفة أحمد» — لو السبب مكتوب فيه سلفة أصلاً منكررهاش
+  detail.filter((e) => e.isAdvance).forEach((e) => {
+    const reason = String(e.reason || '').trim();
+    L.push([`· ${/سلف/.test(reason) ? reason : `سلفة ${reason}`.trim()}`, money(e.amount)]);
+  });
   L.push(['مصروفات (من الدرج)', money(otherExpenses)]);
+  detail.filter((e) => !e.isAdvance).forEach((e) => {
+    L.push([`· ${String(e.reason || '').trim()}${e.by ? ` (${e.by})` : ''}`, money(e.amount)]);
+  });
   if (n(v.cancelled) > 0) L.push([`ملغي (${v.cancelled})`, money(v.cancelledTotal)]);
   if (drawer) { L.push(['رصيد الافتتاح', money(v.openingCash)], ['المتوقع في الدرج', money(v.expectedCash)]); }
   return L;
