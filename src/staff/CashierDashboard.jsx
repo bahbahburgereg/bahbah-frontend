@@ -712,22 +712,29 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       // عشان التقرير الطويل يطلع حتة واحدة على الرول من غير ما يتقسم على صفحتين
       try {
         const el = document.getElementById('receipt-print');
+        // سقف طول الصفحة حسب نوع الطباعة: الريسيتات القصيرة سقفها صغير
+        // عشان أي قياس غلط ميعملش صفحة عملاقة تسحب ورق فاضي وتلف الريسيت
+        const longPrint = ['report', 'day', 'kitchen-summary'].includes(printJob.type);
+        const capMm = longPrint ? 1500 : 400;
+        let h = 0;
         if (el) {
           const measureStyle = document.createElement('style');
           measureStyle.textContent = RECEIPT_CSS.replaceAll('#receipt-print', '#receipt-print.rc-measure')
-            + '\n#receipt-print.rc-measure { display: block !important; position: absolute !important; left: -9999px !important; top: 0 !important; visibility: hidden !important; }';
+            + '\n#receipt-print.rc-measure { display: block !important; position: fixed !important; left: -9999px !important; top: 0 !important; right: auto !important; bottom: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; visibility: hidden !important; }';
           document.body.appendChild(measureStyle);
           el.classList.add('rc-measure');
-          const h = el.scrollHeight;
+          // الطول الحقيقي للعنصر نفسه — مش scrollHeight اللي ممكن يكبر
+          // بسبب محتوى فايض أو طول الصفحة اللي وراه
+          h = el.getBoundingClientRect().height || el.offsetHeight || 0;
           el.classList.remove('rc-measure');
           measureStyle.remove();
-          if (h > 0) {
-            let pageStyle = document.getElementById('receipt-page-size');
-            if (!pageStyle) { pageStyle = document.createElement('style'); pageStyle.id = 'receipt-page-size'; document.body.appendChild(pageStyle); }
-            const mm = Math.ceil(h * 25.4 / 96) + 6;
-            pageStyle.textContent = `@page { size: 80mm ${mm}mm; margin: 0; }`;
-          }
         }
+        // دايماً حدّد حجم الصفحة حتى لو القياس فشل، عشان ميتبقاش
+        // حجم قديم عملاق من طبعة سابقة
+        let pageStyle = document.getElementById('receipt-page-size');
+        if (!pageStyle) { pageStyle = document.createElement('style'); pageStyle.id = 'receipt-page-size'; document.body.appendChild(pageStyle); }
+        const mm = Math.min(capMm, Math.max(120, Math.ceil(h * 25.4 / 96) + 6));
+        pageStyle.textContent = `@page { size: 80mm ${mm}mm; margin: 0; }`;
       } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
