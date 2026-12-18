@@ -15,6 +15,9 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   // رقم منع تكرار ثابت لنفس محاولة إرسال الأوردر، ورقم التليفون اللي اتبحث عنه آخر مرة
   const clientRefRef = useRef(null);
   const lookupPhoneRef = useRef('');
+  // آخر قيم ملأها البحث برقم الهاتف، حتى لا تُمسح بيانات كتبها الكاشير بيده
+  const custAutoRef = useRef({ name: '', address: '', locUrl: '', zoneId: '' });
+  const custFieldsRef = useRef({ name: '', address: '', locUrl: '', zoneId: '' });
 
   const [cart, setCart] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('bahbahPosCart')); return Array.isArray(a) ? a : []; } catch (e) { return []; }
@@ -60,6 +63,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [phoneHint, setPhoneHint] = useState(null);
   const [address, setAddress] = useState('');
   const [zoneId, setZoneId] = useState('');
+  useEffect(() => { custFieldsRef.current = { name: custName, address, locUrl, zoneId }; }, [custName, address, locUrl, zoneId]);
   const [manualFee, setManualFee] = useState('');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
@@ -101,10 +105,14 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     setAddress(editOrder.customerAddress || '');
     setLocUrl(editOrder.locationUrl || '');
     setPhoneHint(null);
+    custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' };
+    lookupPhoneRef.current = '';
   }, [editOrder && editOrder._id]);
 
   const resetForm = () => {
     clientRefRef.current = null;
+    custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' };
+    lookupPhoneRef.current = '';
     setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setShowCustModal(false); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup');
   };
   const cancelEdit = () => {
@@ -319,44 +327,57 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   // تبديل نوع الخصم (% أو ج) — بيصفّر القيمة المكتوبة عشان النوعين ميتلخبطوش
   const setDiscountMode = (t) => { setDiscountType(t); setDiscount(0); };
 
-  // لو العميل ده اتسلّمله أوردر قبل كده: نملّي اسمه وعنوانه ومنطقته لوحدنا — بس في الحقول الفاضية، من غير ما نمسح حاجة الكاشير كتبها
+  // رقم الهاتف أولًا في كل أنواع الطلبات (استلام/توصيل/طلبات بنوعيها): عند اكتمال
+  // الرقم تظهر بيانات العميل المحفوظة فورًا. الرقم غير المعروف يترك الحقول فارغة،
+  // ولا يُمسح أبدًا اسم أو عنوان كتبه الكاشير بيده؛ تُستبدل فقط القيم التي ملأها
+  // بحث سابق برقم آخر.
   useEffect(() => {
-    setPhoneHint(null);
-    if (orderType !== 'delivery' || editOrder) return;
     const p = normalizePhoneDigits(custPhone);
-    // رقم جديد؟ امسح بيانات الرقم السابق. نفس الرقم (مثلاً تحديث المناطق)؟ سيب اللي اتكتب زي ما هو.
-    const phoneChanged = p !== lookupPhoneRef.current;
-    if (phoneChanged) {
-      lookupPhoneRef.current = p;
-      setCustName('');
-      setAddress('');
-      setLocUrl('');
-    }
-    if (!isEgMobile(p)) return;
+    if (!isEgMobile(p)) { setPhoneHint(null); return; }
     let cancelled = false;
-    authFetch(`/api/pos/customers/lookup?phone=${p}`).then(r => r.json()).then(d => {
-      if (cancelled || !d || !d.known) return;
+    const applyKnown = (d) => {
+      if (cancelled) return;
+      if (!d || !d.known || (!String(d.name || '').trim() && !String(d.address || '').trim())) {
+        setPhoneHint(null);
+        const auto = custAutoRef.current;
+        const cur = custFieldsRef.current;
+        if (auto.name && cur.name === auto.name) setCustName('');
+        if (auto.address && cur.address === auto.address) setAddress('');
+        if (auto.locUrl && cur.locUrl === auto.locUrl) setLocUrl('');
+        if (auto.zoneId && cur.zoneId === auto.zoneId) setZoneId('');
+        custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' };
+        return;
+      }
       setPhoneHint(d);
       cacheOfflineCustomer({ phone: p, name: d.name, address: d.address, zoneName: d.zoneName, locationUrl: d.locationUrl });
-      setCustName(prev => prev.trim() ? prev : (d.name || ''));
-      setAddress(prev => prev.trim() ? prev : (d.address || ''));
-      setLocUrl(prev => prev.trim() ? prev : (d.locationUrl || ''));
+      const auto = custAutoRef.current;
+      const cur = custFieldsRef.current;
+      const nextAuto = { ...auto };
+      // قيمة محفوظة تملأ الحقل الفارغ أو ما ملأه بحث سابق؛ وغيابها يمسح ما ملأه
+      // بحث سابق فقط، فلا يبقى عنوان عميل سابق ولا يُمسح ما كتبه الكاشير بيده.
+      if (String(d.name || '').trim()) { if (!cur.name.trim() || cur.name === auto.name) { setCustName(d.name); nextAuto.name = d.name; } }
+      else if (auto.name && cur.name === auto.name) { setCustName(''); nextAuto.name = ''; }
+      if (String(d.address || '').trim()) { if (!cur.address.trim() || cur.address === auto.address) { setAddress(d.address); nextAuto.address = d.address; } }
+      else if (auto.address && cur.address === auto.address) { setAddress(''); nextAuto.address = ''; }
+      if (String(d.locationUrl || '').trim()) { if (!cur.locUrl.trim() || cur.locUrl === auto.locUrl) { setLocUrl(d.locationUrl); nextAuto.locUrl = d.locationUrl; } }
+      else if (auto.locUrl && cur.locUrl === auto.locUrl) { setLocUrl(''); nextAuto.locUrl = ''; }
       const z = d.zoneName ? zones.find(x => x.name === d.zoneName) : null;
-      if (z) setZoneId(z._id);
-    }).catch(() => {
-      // أوفلاين: دوّر في العملاء المحفوظين محلياً
-      const cached = findOfflineCustomer(p);
-      if (cached && !cancelled) {
-        setPhoneHint({ ...cached, offline: true });
-        setCustName(prev => prev.trim() ? prev : (cached.name || ''));
-        setAddress(prev => prev.trim() ? prev : (cached.address || ''));
-        setLocUrl(prev => prev.trim() ? prev : (cached.locationUrl || ''));
-        const z = cached.zoneName ? zones.find(x => x.name === cached.zoneName) : null;
-        if (z) setZoneId(z._id);
-      }
-    });
-    return () => { cancelled = true; };
-  }, [custPhone, orderType, zones.length]);
+      if (z && !editOrder && (!cur.zoneId || cur.zoneId === auto.zoneId)) { setZoneId(z._id); nextAuto.zoneId = z._id; }
+      else if (!z && auto.zoneId && cur.zoneId === auto.zoneId) { setZoneId(''); nextAuto.zoneId = ''; }
+      custAutoRef.current = nextAuto;
+    };
+    const t = setTimeout(() => {
+      if (lookupPhoneRef.current === p && phoneHint) return;
+      lookupPhoneRef.current = p;
+      authFetch(`/api/pos/customers/lookup?phone=${p}`).then(r => r.json()).then(applyKnown).catch(() => {
+        // أوفلاين: دوّر في العملاء المحفوظين محلياً
+        const cached = findOfflineCustomer(p);
+        applyKnown(cached ? { ...cached, known: true, offline: true } : null);
+      });
+    }, 250);
+    return () => { cancelled = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custPhone, zones.length]);
 
   const resetCustomerPin = async () => {
     const p = normalizePhoneDigits(custPhone);
@@ -478,7 +499,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         };
         onCreated(localOrder);
         setToast(`✅ اتسجل أوفلاين ${queued.tempNo} — هيترفع لوحده لما النت يرجع${queued.bridgeWarn ? ' ⚠️ البرنامج المحلي مش شغال، الأوردر محفوظ في المتصفح بس — شغّل start.bat' : ''}`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
         setBusy(false);
         return;
       }
@@ -490,7 +511,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         clientRefRef.current = null;
         onCreated(data);
         setToast(`✅ أُرسل الطلب #${data.orderId} إلى المطبخ`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
       }
     } catch (e) {
       if (e.message === 'unauthorized') alert('انتهت الجلسة، سجّل دخول تاني وحاول تاني — الأوردر مش هيتكرر.');
@@ -513,9 +534,9 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     return talabatDelivery === 'own' ? `${base} · أجرة السائق ${talabatDriverFee || 60} ج` : base;
   })();
   const custModalTitles = {
-    pickup: ['بيانات العميل — استلام', 'اختياري، إن أراد العميل ترك اسمه ورقمه.'],
+    pickup: ['بيانات العميل — استلام', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم ورقم الهاتف اختياريان في الاستلام.'],
     delivery: ['بيانات العميل — توصيل', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم والهاتف والعنوان إلزامية قبل إتمام الطلب.'],
-    talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل. الاسم ورقم الهاتف إلزاميان دائمًا، ومع توصيل المطعم العنوان إلزامي أيضًا قبل إتمام الطلب.']
+    talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل، ثم أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم ورقم الهاتف إلزاميان دائمًا، ومع توصيل المطعم العنوان إلزامي أيضًا قبل إتمام الطلب.']
   };
 
   const typeBtn = (key, label) => (
@@ -523,6 +544,12 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   );
 
   const inp = 'w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-1.5 text-white text-sm';
+  const savedHint = phoneHint && (
+    <div className="flex items-center gap-2 bg-green-500/15 border border-green-500/50 rounded-xl px-3 py-2">
+      <p className="text-[11px] text-green-400 font-bold">✓ بيانات محفوظة — ظهرت من رقم الهاتف{phoneHint.orders ? ` (${phoneHint.orders} طلبات سابقة)` : ''}</p>
+      <button type="button" onClick={resetCustomerPin} className="text-[11px] font-bold text-amber-400 underline shrink-0">مسح الرقم السري</button>
+    </div>
+  );
 
   return (
     <div dir="rtl" className="relative flex gap-3 items-stretch" style={{ height: 'calc(100vh - 128px)', minHeight: 560 }}>
@@ -740,22 +767,18 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
             </div>
             {orderType === 'pickup' && (
               <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم الهاتف أولًا (اختياري)</p>
+                  <input autoFocus value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" inputMode="tel" className={inp} dir="ltr" /></div>
+                {savedHint}
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم (اختياري)</p>
                   <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل" autoComplete="name" className={inp} /></div>
-                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رقم الهاتف (اختياري — للإعلانات)</p>
-                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
               </>
             )}
             {orderType === 'delivery' && (
               <>
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم الهاتف أولًا <span className="text-red-400">*</span></p>
-                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
-                {phoneHint && (
-                  <div className="flex items-center gap-2 bg-green-500/15 border border-green-500/50 rounded-xl px-3 py-2">
-                    <p className="text-[11px] text-green-400 font-bold">✅ عميل سابق{phoneHint.orders ? ` (${phoneHint.orders} طلبات)` : ''} — مُلئت بياناته تلقائيًا</p>
-                    <button type="button" onClick={resetCustomerPin} className="text-[11px] font-bold text-amber-400 underline shrink-0">مسح الرقم السري</button>
-                  </div>
-                )}
+                  <input autoFocus value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" inputMode="tel" className={inp} dir="ltr" /></div>
+                {savedHint}
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
                   <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان بالتفصيل <span className="text-red-400">*</span></p>
@@ -790,10 +813,11 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                     <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-3 rounded-xl text-sm font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل المطعم</button>
                   </div>
                 </div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم هاتف العميل أولًا <span className="text-red-400">*</span></p>
+                  <input autoFocus value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" inputMode="tel" className={inp} dir="ltr" /></div>
+                {savedHint}
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
                   <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
-                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم هاتف العميل <span className="text-red-400">*</span></p>
-                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
                 {talabatDelivery === 'own' && (
                   <>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان <span className="text-red-400">*</span></p>

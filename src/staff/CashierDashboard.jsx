@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
+import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
 
 // بيانات العميل الإلزامية قبل إتمام الطلب (المطبخ أولًا: يُحضَّر الطلب ولو نقصت، ولا يُتمّ قبل استكمالها)
 const missingCustomerData = (ord) => {
@@ -219,36 +219,6 @@ const ReportBody = ({ order }) => {
   );
 };
 
-// طباعة أرشيف يوم: قائمة الطلبات المنتهية، والإجمالي يظهر للأدمن فقط
-const ArchiveBody = ({ order }) => {
-  const a = order.archive || { orders: [] };
-  const list = a.orders || [];
-  const row = (label, value, cls = '') => <div className={`rc-row ${cls}`}><span>{label}</span><span>{value}</span></div>;
-  return (
-    <div className="rc-day">
-      <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-big">أرشيف الطلبات</p><p className="rc-sub">{a.label || a.day || ''}</p></div>
-      <div className="rc-line" />
-      {row('عدد الطلبات المكتملة', list.filter(o => o.status === 'completed').length, 'rc-big')}
-      {list.map((o) => (
-        <div key={o._id || o.orderId} className="rc-day-block">
-          <div className="rc-line" />
-          {row(`#${o.orderId} · ${typeLabel(o)}${o.status === 'cancelled' ? ' · ملغي' : ''}`, money(o.grandTotal), 'rc-big')}
-          <div className="rc-small">{fmtDT(o.completedAt || o.cancelledAt || o.createdAt)}{o.customerName && o.customerName !== '-' && o.customerName !== 'طلبات' ? ` · ${o.customerName}` : ''}{o.customerPhone && o.customerPhone !== '-' ? ` · ${o.customerPhone}` : ''}</div>
-          {(o.items || []).map((it, i) => <div key={i} className="rc-row rc-small"><span>{it.quantity}× {it.name}</span><span>{money((Number(it.price) || 0) * (Number(it.quantity) || 0))}</span></div>)}
-          {o.paymentMethod && <div className="rc-small">{payText(o)}</div>}
-        </div>
-      ))}
-      {a.totals && (<>
-        <div className="rc-line" />
-        {row('إجمالي مبيعات اليوم', money(a.totals.total), 'rc-total')}
-        {row('رسوم التوصيل', money(a.totals.delivery))}
-      </>)}
-      <div className="rc-line" />
-      <div className="rc-center rc-sub">طُبع: {fmtDT(order.createdAt)}</div>
-    </div>
-  );
-};
-
 const DayReportBody = ({ order }) => {
   const d = order.day || { shifts: [], totals: {} };
   const c = dayCashSummary(d);
@@ -357,9 +327,7 @@ ${RECEIPT_CSS}
         }
       `}</style>
 
-      {type === 'archive' ? (
-        <ArchiveBody order={order} />
-      ) : type === 'day' ? (
+      {type === 'day' ? (
         <DayReportBody order={order} />
       ) : type === 'report' ? (
         <ReportBody order={order} />
@@ -622,6 +590,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [cancelPin, setCancelPin] = useState('');
   const [payModal, setPayModal] = useState(null);
   const [custModal, setCustModal] = useState(null); // { ord, name, phone, address, area, location }
+  const [custSavedHint, setCustSavedHint] = useState(false); // ✓ بيانات محفوظة ظهرت من رقم الهاتف
+  const custAutoRef = useRef({ name: '', address: '', area: '', location: '' });
+  const custModalRef = useRef(null);
+  useEffect(() => { custModalRef.current = custModal; }, [custModal]);
   const [custBusy, setCustBusy] = useState(false);
   const [custToast, setCustToast] = useState('');
   const [paySplitRows, setPaySplitRows] = useState(null);
@@ -638,9 +610,19 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   // ===== الطباعة =====
   const [shiftClosings, setShiftClosings] = useState([]);
-  const [archiveDate, setArchiveDate] = useState(() => dayKeyOf(new Date()));
-  const [archiveData, setArchiveData] = useState(null); // { day, orders, totals? } — totals للأدمن فقط
+  // الأرشيف: أيام متتالية الأحدث أولًا بلا منتقي تاريخ، وبحث برقم الهاتف أو الطلب.
+  // totals داخل كل يوم للمدير فقط، ولا تصل إلى الكاشير أصلًا.
+  const [archiveDays, setArchiveDays] = useState([]);
+  const [archiveToday, setArchiveToday] = useState('');
+  const [archiveNextBefore, setArchiveNextBefore] = useState(null);
+  const [archiveHasMore, setArchiveHasMore] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveLoadingMore, setArchiveLoadingMore] = useState(false);
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [archiveSearchDays, setArchiveSearchDays] = useState(null); // null = بلا بحث
+  const [archiveSearching, setArchiveSearching] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState({}); // مفاتيح الطلبات المفتوحة في الأرشيف
+  const archiveSeqRef = useRef(0);
   const [printJob, setPrintJob] = useState(null);
   const [printTick, setPrintTick] = useState(0);
   const [autoPrint, setAutoPrint] = useState(() => {
@@ -738,7 +720,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
-      if (printJob.type !== 'report' && printJob.type !== 'archive' && token && (printJob.order?._id || printJob.order?.orderId)) {
+      if (printJob.type !== 'report' && token && (printJob.order?._id || printJob.order?.orderId)) {
         const printId = printJob.order._id || printJob.order.orderId;
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
@@ -836,21 +818,66 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     } catch (err) {}
   };
 
-  // أرشيف يوم مختار (كل الأيام) — الكاشير من غير إجمالي مبيعات اليوم
-  const fetchArchive = async (date) => {
+  // الأرشيف: تحميل آخر 7 أيام عمل، ثم أيام أقدم عند الطلب، وبحث في كل الأيام.
+  const fetchArchiveFirst = async () => {
+    const seq = ++archiveSeqRef.current;
     setArchiveLoading(true);
     try {
-      const res = await authFetch(`/api/orders/archive?date=${date}`);
+      const res = await authFetch('/api/orders/archive?days=7');
       const d = await res.json().catch(() => null);
-      if (res.ok && d && Array.isArray(d.orders)) setArchiveData(d);
+      if (seq !== archiveSeqRef.current) return;
+      if (res.ok && d && Array.isArray(d.days)) {
+        setArchiveDays(d.days);
+        setArchiveToday(d.today || '');
+        setArchiveNextBefore(d.nextBefore || null);
+        setArchiveHasMore(!!d.hasMore);
+      }
     } catch (err) {}
-    setArchiveLoading(false);
+    if (seq === archiveSeqRef.current) setArchiveLoading(false);
+  };
+  const fetchArchiveOlder = async () => {
+    if (!archiveNextBefore || archiveLoadingMore) return;
+    setArchiveLoadingMore(true);
+    try {
+      const res = await authFetch(`/api/orders/archive?days=7&before=${archiveNextBefore}`);
+      const d = await res.json().catch(() => null);
+      if (res.ok && d && Array.isArray(d.days)) {
+        setArchiveDays((prev) => {
+          const seen = new Set(prev.map((x) => x.day));
+          return [...prev, ...d.days.filter((x) => !seen.has(x.day))];
+        });
+        setArchiveNextBefore(d.nextBefore || null);
+        setArchiveHasMore(!!d.hasMore);
+      }
+    } catch (err) {}
+    setArchiveLoadingMore(false);
   };
   useEffect(() => {
     if (!token || cashierTab !== 'archive') return;
-    fetchArchive(archiveDate);
+    fetchArchiveFirst();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, cashierTab, archiveDate]);
+  }, [token, cashierTab]);
+  useEffect(() => {
+    if (!token || cashierTab !== 'archive') return;
+    const q = archiveQuery.trim();
+    if (!q) { setArchiveSearchDays(null); setArchiveSearching(false); return; }
+    let cancelled = false;
+    setArchiveSearching(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await authFetch(`/api/orders/archive?q=${encodeURIComponent(q)}`);
+        const d = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok && d && Array.isArray(d.days)) {
+          setArchiveSearchDays(d.days);
+          if (d.today) setArchiveToday(d.today);
+        } else setArchiveSearchDays([]);
+      } catch (err) { if (!cancelled) setArchiveSearchDays([]); }
+      if (!cancelled) setArchiveSearching(false);
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, cashierTab, archiveQuery]);
 
   // الوردية المفتوحة + تقرير X اللحظي
   const refreshShift = async () => {
@@ -1102,15 +1129,59 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     finally { payBusyRef.current = false; setPayBusy(false); }
   };
 
-  // استكمال بيانات العميل لطلب نشط ناقص البيانات
-  const openCustModal = (ord) => setCustModal({
+  // استكمال بيانات العميل لطلب نشط ناقص البيانات — رقم الهاتف أولًا دائمًا
+  const openCustModal = (ord) => { setCustSavedHint(false); custAutoRef.current = { name: '', address: '', area: '', location: '' }; setCustModal({
     ord,
     name: ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : '',
     phone: ord.customerPhone && ord.customerPhone !== '-' ? ord.customerPhone : '',
     address: ord.customerAddress && ord.customerAddress !== '-' ? ord.customerAddress : '',
     area: ord.area || ord.zoneName || '',
     location: ord.locationUrl || ''
-  });
+  }); };
+  // عند اكتمال رقم الهاتف تظهر البيانات المحفوظة فورًا (الاسم، والعنوان مع التوصيل
+  // وتوصيل المطعم). الرقم غير المعروف يترك الحقول كما هي، ولا يُمسح ما كتبه الكاشير بيده.
+  useEffect(() => {
+    if (!custModal) return;
+    const phone = normalizePhoneDigits(custModal.phone);
+    if (!isEgMobile(phone)) { setCustSavedHint(false); return; }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      authFetch(`/api/pos/customers/lookup?phone=${phone}`).then((r) => r.json()).then((d) => {
+        if (cancelled) return;
+        const cur = custModalRef.current;
+        if (!cur || normalizePhoneDigits(cur.phone) !== phone) return;
+        const auto = custAutoRef.current;
+        const needsAddress = cur.ord.orderType === 'delivery' || (cur.ord.orderType === 'talabat' && cur.ord.talabatDelivery === 'own');
+        if (!d || !d.known || (!String(d.name || '').trim() && !String(d.address || '').trim())) {
+          setCustSavedHint(false);
+          const patch = {};
+          if (auto.name && cur.name === auto.name) patch.name = '';
+          if (auto.address && cur.address === auto.address) patch.address = '';
+          if (auto.area && cur.area === auto.area) patch.area = '';
+          if (auto.location && cur.location === auto.location) patch.location = '';
+          custAutoRef.current = { name: '', address: '', area: '', location: '' };
+          if (Object.keys(patch).length) setCustModal({ ...cur, ...patch });
+          return;
+        }
+        setCustSavedHint(true);
+        const patch = {};
+        const nextAuto = { ...auto };
+        if (String(d.name || '').trim()) { if (!cur.name.trim() || cur.name === auto.name) { patch.name = d.name; nextAuto.name = d.name; } }
+        else if (auto.name && cur.name === auto.name) { patch.name = ''; nextAuto.name = ''; }
+        if (needsAddress) {
+          if (String(d.address || '').trim()) { if (!cur.address.trim() || cur.address === auto.address) { patch.address = d.address; nextAuto.address = d.address; } }
+          else if (auto.address && cur.address === auto.address) { patch.address = ''; nextAuto.address = ''; }
+          const areaName = d.area || d.zoneName || '';
+          if (areaName && cur.ord.orderType === 'delivery' && (!cur.area || cur.area === auto.area)) { patch.area = areaName; nextAuto.area = areaName; }
+          if (String(d.locationUrl || '').trim() && cur.ord.orderType === 'delivery' && (!cur.location.trim() || cur.location === auto.location)) { patch.location = d.locationUrl; nextAuto.location = d.locationUrl; }
+        }
+        custAutoRef.current = nextAuto;
+        if (Object.keys(patch).length) setCustModal({ ...cur, ...patch });
+      }).catch(() => {});
+    }, 250);
+    return () => { cancelled = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custModal && custModal.phone, custModal && (custModal.ord._id || custModal.ord.orderId)]);
   const saveCustModal = async () => {
     if (!custModal || custBusy) return;
     const ord = custModal.ord;
@@ -1422,42 +1493,77 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       )}
 
       {cashierTab === 'archive' && (() => {
-        const archOrders = archiveData && archiveData.day === archiveDate ? archiveData.orders : [];
-        const archDone = archOrders.filter(o => o.status === 'completed');
-        const archCancelled = archOrders.filter(o => o.status === 'cancelled');
-        const archTotals = isAdmin ? (archiveData && archiveData.day === archiveDate ? archiveData.totals : null) : null;
+        const searching = archiveQuery.trim().length > 0;
+        const shownDays = (searching ? (archiveSearchDays || []) : archiveDays).filter((d) => d.orders && d.orders.length > 0);
+        const addDays = (key, n) => { const d = new Date(`${key}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+        const dayHead = (day) => {
+          const label = dayLabelOf(`${day}T12:00:00`);
+          if (archiveToday && day === archiveToday) return `اليوم — ${label}`;
+          if (archiveToday && day === addDays(archiveToday, -1)) return `أمس — ${label}`;
+          return label;
+        };
+        const busy = searching ? archiveSearching : archiveLoading;
         return (
         <div className="space-y-6">
-          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
+          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-3">
             <div>
-              <p className="font-black text-white text-lg">📦 أرشيف الطلبات المنتهية</p>
-              <p className="text-zinc-400 text-sm mt-1">اختر اليوم لعرض جميع الطلبات المكتملة فيه وطباعتها. حسابات الوردية والدرج في تبويب <strong className="text-white">🕒 الوردية والتقفيل</strong>.</p>
+              <p className="font-black text-white text-lg">📦 أرشيف الطلبات</p>
+              <p className="text-zinc-400 text-sm mt-1">جميع الأيام السابقة ظاهرة تحت بعضها، الأحدث أولًا، من غير اختيار تاريخ. اضغط على أي طلب لعرضه كاملًا وطباعة إيصال المطبخ أو إيصال العميل. حسابات الوردية والدرج في تبويب <strong className="text-white">🕒 الوردية والتقفيل</strong>.</p>
             </div>
-            <div className="flex flex-wrap gap-2 items-center">
-              <input type="date" value={archiveDate} max={dayKeyOf(new Date())} onChange={(e) => { if (e.target.value) setArchiveDate(e.target.value); }} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" />
-              <button type="button" onClick={() => setArchiveDate(dayKeyOf(new Date()))} className="bg-zinc-700 hover:bg-zinc-600 px-4 py-2 rounded-xl text-sm font-bold text-white">اليوم</button>
-              <button type="button" disabled={archiveLoading || archOrders.length === 0} onClick={() => requestPrint({ archive: { day: archiveDate, label: dayLabelOf(`${archiveDate}T12:00:00`), orders: archOrders, totals: archTotals || undefined }, createdAt: new Date() }, 'archive')} className="bg-[#FF4500] disabled:opacity-50 px-4 py-2 rounded-xl text-sm font-bold text-white">🖨️ طباعة الأرشيف</button>
+            <div className="flex gap-2">
+              <input value={archiveQuery} onChange={(e) => setArchiveQuery(e.target.value)} placeholder="ابحث برقم الهاتف أو رقم الطلب…" inputMode="search" className="flex-1 min-w-0 bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#FF4500]" />
+              {searching && <button type="button" onClick={() => setArchiveQuery('')} className="shrink-0 bg-zinc-700 hover:bg-zinc-600 px-4 py-2 rounded-xl text-sm font-bold text-white">مسح البحث</button>}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-sm bg-[#100609] border border-[#1F0A0E] rounded-2xl px-5 py-4">
-            <span className="font-black text-white text-lg">📅 {dayLabelOf(`${archiveDate}T12:00:00`)}</span>
-            <span className="text-zinc-300">{archDone.length} طلب مكتمل</span>
-            {archCancelled.length > 0 && <span className="text-red-300">{archCancelled.length} ملغي</span>}
-            {archTotals && <span className="text-zinc-400">رسوم التوصيل {archTotals.delivery} ج</span>}
-            {archTotals && <span className="text-[#FFB800] text-xl font-black">إجمالي مبيعات اليوم {archTotals.total} ج</span>}
-          </div>
-          {archiveLoading ? (
-            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">جارٍ تحميل الأرشيف…</p>
-          ) : archDone.length === 0 ? (
-            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد طلبات مكتملة في هذا اليوم.</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{archDone.map(renderOrderCard)}</div>
+
+          {busy && shownDays.length === 0 ? (
+            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">{searching ? 'جارٍ البحث…' : 'جارٍ تحميل الأرشيف…'}</p>
+          ) : shownDays.length === 0 ? (
+            <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">{searching ? 'لا توجد طلبات مطابقة للبحث' : 'لا توجد طلبات منتهية في الأيام المحمّلة.'}</p>
+          ) : shownDays.map((dayGroup) => (
+            <div key={dayGroup.day} className="space-y-2">
+              <div className="flex flex-wrap justify-between items-center gap-2 bg-[#FF4500] text-white rounded-2xl px-5 py-3">
+                <span className="font-black text-base sm:text-lg">📅 {dayHead(dayGroup.day)}</span>
+                {isAdmin && dayGroup.totals && <span className="text-sm font-black">إجمالي مبيعات اليوم: {dayGroup.totals.total} ج</span>}
+              </div>
+              {dayGroup.orders.map((ord) => {
+                const key = String(ord._id || ord.orderId);
+                const open = !!archiveOpen[key];
+                const cancelled = ord.status === 'cancelled';
+                const custName = ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : '';
+                const custPhone = ord.customerPhone && ord.customerPhone !== '-' ? ord.customerPhone : '';
+                return (
+                  <div key={key} className={`bg-[#100609] border rounded-2xl overflow-hidden ${cancelled ? 'border-red-900/60' : 'border-[#1F0A0E]'}`}>
+                    <button type="button" onClick={() => setArchiveOpen((prev) => ({ ...prev, [key]: !prev[key] }))} className="w-full flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 text-right hover:bg-[#1F0A0E] transition">
+                      <span className={`font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-[#FFB800]'}`}>#{ord.orderId}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-bold text-white text-sm truncate">{typeLabel(ord)}{custName ? ` — ${custName}` : ''}</span>
+                        <span className="block text-zinc-400 text-xs truncate">{dayTime(ord.completedAt || ord.cancelledAt || ord.createdAt)}{custPhone ? <> · <span dir="ltr">{custPhone}</span></> : ''}</span>
+                      </span>
+                      <span className={`shrink-0 text-[11px] px-2.5 py-1 rounded-full font-black ${cancelled ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'}`}>{cancelled ? 'ملغي' : 'مكتمل'}</span>
+                      <span className={`shrink-0 font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-white'}`}>{ord.grandTotal} ج</span>
+                      <span className={`shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+                    </button>
+                    {open && (
+                      <div className="border-t border-dashed border-[#1F0A0E] p-3 sm:p-4 space-y-3">
+                        {renderOrderCard(ord)}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button type="button" onClick={() => requestPrint(ord, 'kitchen')} className="py-3 rounded-xl border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] font-black text-sm hover:border-[#FFB800] transition">🖨️ طباعة إيصال المطبخ</button>
+                          <button type="button" onClick={() => requestPrint(ord, 'customer')} className="py-3 rounded-xl border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] font-black text-sm hover:border-[#FFB800] transition">🖨️ طباعة إيصال العميل</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+
+          {!searching && archiveHasMore && (
+            <button type="button" disabled={archiveLoadingMore} onClick={fetchArchiveOlder} className="w-full py-4 rounded-2xl border-2 border-dashed border-zinc-600 bg-[#100609] text-white font-black text-base disabled:opacity-50 hover:border-[#FF4500] transition">{archiveLoadingMore ? 'جارٍ التحميل…' : 'تحميل أيام أقدم'}</button>
           )}
-          {archCancelled.length > 0 && (
-            <details className="bg-[#100609] border border-red-900/50 rounded-2xl p-4">
-              <summary className="cursor-pointer font-bold text-red-300">✖ طلبات ملغية ({archCancelled.length})</summary>
-              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">{archCancelled.map(renderOrderCard)}</div>
-            </details>
+          {!searching && !archiveHasMore && archiveDays.length > 0 && !archiveLoading && (
+            <p className="text-zinc-500 text-center text-sm font-bold">لا توجد أيام أقدم من ذلك في الأرشيف.</p>
           )}
         </div>
         );
@@ -1623,13 +1729,14 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
             <div>
               <h3 className="text-lg font-black text-[#FFB800]">استكمال بيانات العميل — طلب #{custModal.ord.shiftReceiptNo || custModal.ord.orderId}</h3>
-              <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">أدخل البيانات الإلزامية، وبعد الحفظ يمكن إتمام الطلب.</p>
+              <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. أكمل البيانات الإلزامية، وبعد الحفظ يمكن إتمام الطلب.</p>
             </div>
             {custModal.ord.orderType === 'talabat' && (
               <p className="text-xs font-black text-zinc-300">{custModal.ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم' : '🛵 توصيل طلبات'}</p>
             )}
-            <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 {custModal.ord.orderType === 'talabat' ? 'رقم هاتف العميل' : 'رقم الهاتف أولًا'} <span className="text-red-400">*</span></p>
-              <input autoFocus value={custModal.phone} onChange={(e) => setCustModal({ ...custModal, phone: normalizeEgPhoneInput(e.target.value) })} placeholder="01xxxxxxxxx" autoComplete="tel" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
+            <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 {custModal.ord.orderType === 'talabat' ? 'رقم هاتف العميل أولًا' : 'رقم الهاتف أولًا'} <span className="text-red-400">*</span></p>
+              <input autoFocus value={custModal.phone} onChange={(e) => setCustModal({ ...custModal, phone: normalizeEgPhoneInput(e.target.value) })} placeholder="01xxxxxxxxx" autoComplete="tel" inputMode="tel" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
+            {custSavedHint && <p className="bg-green-500/15 border border-green-500/50 text-green-400 rounded-xl px-3 py-2 text-[11px] font-bold">✓ بيانات محفوظة — ظهرت من رقم الهاتف</p>}
             {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat') && (
               <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
                 <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
