@@ -149,6 +149,120 @@ const ImageOptimizerPanel = ({ menuItems, siteSettings, adminFetch, fetchItems, 
   );
 };
 
+const BulkPricePanel = ({ menuItems, categories, adminFetch, fetchItems }) => {
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState('all');
+  const [category, setCategory] = useState('');
+  const [selected, setSelected] = useState([]);
+  const [search, setSearch] = useState('');
+  const [amount, setAmount] = useState('');
+  const [applyBranch, setApplyBranch] = useState(true);
+  const [applyTalabat, setApplyTalabat] = useState(false);
+  const [applyOptions, setApplyOptions] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const amt = Number(amount);
+  const validAmt = amount !== '' && Number.isFinite(amt) && amt !== 0;
+  const targets = menuItems.filter(i =>
+    scope === 'all' ? true : scope === 'category' ? i.category === category : selected.includes(i._id));
+  const searchable = menuItems.filter(i => !search || (i.name || '').toLowerCase().includes(search.toLowerCase()) || (i.nameAr || '').includes(search));
+  const toggle = (id) => setSelected(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  const fmt = (n) => `${Math.round(n * 100) / 100} ج`;
+
+  const apply = async () => {
+    if (!validAmt) return alert('اكتب مبلغ الزيادة (مثال: 25) أو النقصان بالسالب (مثال: -10)');
+    if (!applyBranch && !applyTalabat && !applyOptions) return alert('اختار حاجة واحدة على الأقل تتعدل');
+    if (targets.length === 0) return alert('لا توجد أصناف مطابقة للاختيار');
+    if (!window.confirm(`هيتعدل سعر ${targets.length} صنف بمقدار ${amt > 0 ? '+' : ''}${amt} ج. متأكد؟`)) return;
+    setSaving(true);
+    try {
+      const res = await adminFetch('/api/admin/items/bulk-price', {
+        method: 'POST',
+        body: JSON.stringify({ scope, category, itemIds: selected, amount: amt, applyBranch, applyTalabat, applyOptions })
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error || 'حصل خطأ');
+      else {
+        alert(`تم تعديل أسعار ${data.updated} صنف ✅${data.skippedBase ? `\nاتخطى ${data.skippedBase} صنف سعره الأساسي صفر (بيتسعر بالاختيارات)` : ''}${data.skippedNonPositive ? `\nاتخطى ${data.skippedNonPositive} سعر كان هيبقى صفر أو أقل` : ''}`);
+        setSelected([]); setAmount('');
+        fetchItems();
+      }
+    } catch (err) { alert('تعذر الاتصال بالسيرفر'); }
+    setSaving(false);
+  };
+
+  const scopeBtn = (value, label) => (
+    <button type="button" onClick={() => setScope(value)} className={`px-4 py-2 rounded-xl text-sm font-black border ${scope === value ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#0A0407] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>
+  );
+
+  return (
+    <div className="bg-[#100609] border border-[#FF4500]/40 rounded-[2rem] p-6 mt-10">
+      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-right">
+        <span className="text-xl font-black text-[#FFB800]">💰 زيادة الأسعار</span>
+        <span className="text-zinc-400 text-lg">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="mt-6 space-y-5">
+          <div className="flex flex-wrap gap-3 items-center">
+            {scopeBtn('all', 'كل المنيو')}
+            {scopeBtn('category', 'تصنيف معين')}
+            {scopeBtn('selected', 'أصناف مختارة')}
+            {scope === 'category' && (
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className="bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">
+                <option value="">اختر التصنيف</option>
+                {categories.map(c => <option key={c._id} value={c.name}>{c.name}</option>)}
+              </select>
+            )}
+            <label className="flex items-center gap-2 text-white text-sm font-bold">المبلغ (ج)
+              <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="25" className="w-28 bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white" />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-5 text-sm text-zinc-200 font-bold">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={applyBranch} onChange={(e) => setApplyBranch(e.target.checked)} /> تطبيق على سعر الفرع</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={applyTalabat} onChange={(e) => setApplyTalabat(e.target.checked)} /> تطبيق على سعر طلبات</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={applyOptions} onChange={(e) => setApplyOptions(e.target.checked)} /> تطبيق على الأحجام والخيارات والإضافات</label>
+          </div>
+          <p className="text-[11px] text-zinc-500">نسبة الخصم والتكلفة مش هيتغيروا — السعر بعد الخصم هيزيد بنفس النسبة. سعر طلبات اللي مش متسجل (صفر) مش هيتلمس.</p>
+          {scope === 'selected' && (
+            <div className="space-y-3">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث عن صنف..." className="w-full bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" />
+              <div className="max-h-64 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {searchable.map(i => (
+                  <label key={i._id} className="flex items-center gap-2 bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-sm text-zinc-200">
+                    <input type="checkbox" checked={selected.includes(i._id)} onChange={() => toggle(i._id)} />
+                    <span className="flex-1">{i.nameAr || i.name}</span><span className="text-zinc-400">{fmt(Number(i.price) || 0)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {validAmt && targets.length > 0 && (
+            <div className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-4 max-h-72 overflow-y-auto">
+              <p className="text-[#FFB800] font-black text-sm mb-3">معاينة قبل التنفيذ — {targets.length} صنف</p>
+              <div className="space-y-1.5 text-sm text-zinc-200">
+                {targets.map(i => (
+                  <div key={i._id} className="flex flex-wrap justify-between gap-2 border-b border-[#1F0A0E] pb-1.5">
+                    <span>{i.nameAr || i.name}</span>
+                    <span className="text-zinc-400">
+                      {applyBranch && ((Number(i.price) || 0) > 0 ? `${fmt(i.price)} ← ${fmt(i.price + amt)}` : 'سعر أساسي صفر — هيتخطى')}
+                      {applyTalabat && (Number(i.talabatPrice) > 0 ? ` | طلبات ${fmt(i.talabatPrice)} ← ${fmt(i.talabatPrice + amt)}` : ' | طلبات مش متسجل')}
+                      {applyOptions && ' | + الأحجام والخيارات'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button type="button" onClick={apply} disabled={saving || !validAmt || targets.length === 0} className={`px-6 py-3 rounded-xl font-black ${saving || !validAmt || targets.length === 0 ? 'bg-zinc-700 text-zinc-400' : 'bg-green-600 hover:bg-green-700 text-white'}`}>{saving ? '...' : '✅ تأكيد الزيادة'}</button>
+            <button type="button" onClick={() => setOpen(false)} className="bg-zinc-800 text-white px-6 py-3 rounded-xl font-bold">إلغاء</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const BulkDiscountPanel = ({ menuItems, categories, adminFetch, fetchItems }) => {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState([]);
@@ -663,73 +777,6 @@ const PromoCodesPanel = ({ adminFetch }) => {
   );
 };
 
-const AccountPeoplePanel = ({ adminFetch }) => {
-  const cairoMonth = () => {
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-      const g = (t) => parts.find((p) => p.type === t).value;
-      let y = Number(g('year')); let m = Number(g('month')); const d = Number(g('day')); const h = Number(g('hour'));
-      if (h < 6 && d === 1) { m -= 1; if (m === 0) { m = 12; y -= 1; } }
-      return `${y}-${String(m).padStart(2, '0')}`;
-    } catch { return new Date().toISOString().slice(0, 7); }
-  };
-  const [month, setMonth] = useState(cairoMonth);
-  const [people, setPeople] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [openKey, setOpenKey] = useState(null);
-  const load = async (mo) => {
-    setLoading(true);
-    try {
-      const r = await adminFetch(`/api/admin/account-people?month=${mo}`);
-      const j = await r.json().catch(() => ({}));
-      if (Array.isArray(j.people)) setPeople(j.people);
-    } catch {}
-    setLoading(false);
-  };
-  useEffect(() => { load(month); }, [month]);
-  const fmtTime = (t) => { try { return new Date(t).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
-  const totalMonth = people.reduce((s, p) => s + (Number(p.total) || 0), 0);
-  return (
-    <div className="bg-[#100609] p-8 rounded-[2.5rem] border border-[#1F0A0E] mb-8 shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h3 className="text-2xl font-black text-[#FFB800]">👥 أوردرات الأشخاص</h3>
-        <div className="flex gap-2 items-center">
-          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-sm text-white" dir="ltr" />
-          <button type="button" onClick={() => load(month)} className="bg-[#FF4500] px-4 py-2 rounded-xl text-sm font-black text-white">🔄 تحديث</button>
-        </div>
-      </div>
-      {loading && <p className="text-zinc-400 text-sm">⏳ بنحمّل...</p>}
-      {people.length === 0 && !loading ? <p className="text-zinc-500 text-sm">لسه مفيش أوردرات بالاسم في الشهر ده.</p> : (
-        <div className="space-y-3">
-          <p className="text-sm text-zinc-400">إجمالي الشهر: <span className="text-[#FFB800] font-black">{totalMonth} ج</span> · {people.length} شخص</p>
-          {people.map((p, i) => {
-            const key = `${p.phone || ''}|${p.name || ''}|${i}`;
-            const open = openKey === key;
-            return (
-              <div key={key} className="bg-[#050304] border border-[#1F0A0E] rounded-2xl overflow-hidden">
-                <button type="button" onClick={() => setOpenKey(open ? null : key)} className="w-full flex items-center justify-between gap-2 px-5 py-3.5 text-right">
-                  <span className="font-black text-white">{p.name || '—'}{p.phone ? <span className="text-zinc-400 text-sm font-bold"> · {p.phone}</span> : null}</span>
-                  <span className="text-sm text-zinc-400">{p.orders} أوردر · <span className="text-[#FFB800] font-black">{p.total} ج</span> {open ? '▲' : '▼'}</span>
-                </button>
-                {open && (
-                  <div className="border-t border-[#1F0A0E] px-5 py-3 space-y-1.5">
-                    {p.items.map((it, j) => (
-                      <div key={j} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="text-zinc-300">#{it.orderId} · {fmtTime(it.createdAt)}{it.itemsSummary ? ` — ${it.itemsSummary}` : ''}</span>
-                        <span className="text-[#FFB800] font-black whitespace-nowrap">{it.total} ج</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
-
 const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fetchCategories, fetchSettings, token, onUnauthorized, onLogout }) => {
   const t = translations[lang];
   const adminFetch = (path, options = {}) => authRequest(token, path, options, onUnauthorized);
@@ -1025,8 +1072,6 @@ const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fet
 
       <MarginReportPanel adminFetch={adminFetch} />
 
-      <AccountPeoplePanel adminFetch={adminFetch} />
-
       <div className="bg-[#100609] p-8 rounded-[2.5rem] border border-[#FF4500]/40 mb-8 shadow-2xl">
         <h3 className="text-xl font-bold text-[#FFB800] mb-4">🚚 إدارة مناطق التوصيل وأسعارها</h3>
         <form onSubmit={handleAddZone} className="flex flex-col md:flex-row gap-4 mb-6">
@@ -1255,6 +1300,7 @@ const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fet
         </div>
       </form>
 
+      <BulkPricePanel menuItems={menuItems} categories={categories} adminFetch={adminFetch} fetchItems={fetchItems} />
       <BulkDiscountPanel menuItems={menuItems} categories={categories} adminFetch={adminFetch} fetchItems={fetchItems} />
       <ImageOptimizerPanel menuItems={menuItems} siteSettings={siteSettings} adminFetch={adminFetch} fetchItems={fetchItems} fetchSettings={fetchSettings} />
 

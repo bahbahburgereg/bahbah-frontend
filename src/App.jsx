@@ -2826,7 +2826,7 @@ function App() {
         <div className="flex flex-col items-center gap-2 text-sm font-bold text-[var(--bb-text)]">
           <span>📍 {lang === 'en' ? 'Al Jawhara Mall, El Shorouk City' : 'مول الجوهرة، مدينة الشروق'}</span>
           <a href={`tel:${RESTAURANT_PHONE}`} dir="ltr" className="hover:text-[var(--bb-accent)] transition">📞 {RESTAURANT_PHONE}</a>
-          <span>🕐 {lang === 'en' ? 'Daily 12:00 PM – 3:00 AM' : 'يومياً 12:00 ظهراً – 03:00 فجراً'}</span>
+          <span>🕐 {lang === 'en' ? 'Daily 11:00 AM – 3:00 AM' : 'يومياً 11:00 صباحاً – 03:00 فجراً'}</span>
           <a href="https://www.google.com/maps/search/?api=1&query=Bahbah+Burger+Al+Jawhara+Mall+El+Shorouk" target="_blank" rel="noreferrer" className="text-[var(--bb-accent)] underline underline-offset-2 hover:opacity-80 transition">🗺️ {lang === 'en' ? 'View on map' : 'الموقع على الخريطة'}</a>
         </div>
         <p className="mt-6 text-xs text-[var(--bb-muted)] leading-relaxed">جميع الحقوق محفوظة © 2026 بحبح برجر — Bahbah Burger</p>
