@@ -149,114 +149,251 @@ const ImageOptimizerPanel = ({ menuItems, siteSettings, adminFetch, fetchItems, 
   );
 };
 
-const BulkPricePanel = ({ menuItems, categories, adminFetch, fetchItems }) => {
-  const [open, setOpen] = useState(false);
-  const [scope, setScope] = useState('all');
-  const [category, setCategory] = useState('');
+const TempPricePanel = ({ menuItems, categories, adminFetch, fetchItems }) => {
+  const [open, setOpen] = useState(true);
   const [selected, setSelected] = useState([]);
   const [search, setSearch] = useState('');
-  const [amount, setAmount] = useState('');
+  const [catFilter, setCatFilter] = useState('الكل');
+  const [amount, setAmount] = useState(25);
+  const [custom, setCustom] = useState('');
   const [applyBranch, setApplyBranch] = useState(true);
   const [applyTalabat, setApplyTalabat] = useState(false);
   const [applyOptions, setApplyOptions] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [tempMap, setTempMap] = useState({});
 
-  const amt = Number(amount);
-  const validAmt = amount !== '' && Number.isFinite(amt) && amt !== 0;
-  const targets = menuItems.filter(i =>
-    scope === 'all' ? true : scope === 'category' ? i.category === category : selected.includes(i._id));
-  const searchable = menuItems.filter(i => !search || (i.name || '').toLowerCase().includes(search.toLowerCase()) || (i.nameAr || '').includes(search));
+  const loadTempState = async () => {
+    try {
+      const res = await adminFetch('/api/admin/items/temp-price');
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.items)) {
+        const map = {};
+        data.items.forEach(i => { map[i._id] = i; });
+        setTempMap(map);
+      }
+    } catch (err) {}
+  };
+  useEffect(() => { loadTempState(); }, []);
+
+  const fmt = (n) => `${Math.round((Number(n) || 0) * 100) / 100} ج`;
+  const catNames = ['الكل', ...new Set([
+    ...[...categories].sort((a, b) => (a.order || 0) - (b.order || 0)).map(c => c.name),
+    ...menuItems.map(i => i.category).filter(Boolean)
+  ])];
+  const visible = menuItems.filter(i =>
+    (catFilter === 'الكل' || i.category === catFilter) &&
+    (!search || (i.name || '').toLowerCase().includes(search.toLowerCase()) || (i.nameAr || '').includes(search) || (i.category || '').toLowerCase().includes(search.toLowerCase())));
+  const chosen = menuItems.filter(i => selected.includes(i._id));
+  const activeItems = menuItems.filter(i => tempMap[i._id]?.tempPrice);
+  const sinceTimes = activeItems.map(i => new Date(tempMap[i._id].tempPrice.appliedAt || 0).getTime()).filter(t => t > 0);
+  const sinceTxt = sinceTimes.length ? new Date(Math.min(...sinceTimes)).toLocaleDateString('ar-EG') : '';
   const toggle = (id) => setSelected(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
-  const fmt = (n) => `${Math.round(n * 100) / 100} ج`;
+  const selectVisible = () => setSelected(prev => [...new Set([...prev, ...visible.map(i => i._id)])]);
+  const clearSel = () => setSelected([]);
+  const useCustom = () => { const v = Number(custom); if (custom !== '' && Number.isFinite(v) && v !== 0) setAmount(Math.round(v * 100) / 100); };
+  const canApply = chosen.length > 0 && amount !== 0 && (applyBranch || applyTalabat || applyOptions) && !saving;
+
+  const refreshAll = async () => { await fetchItems(); await loadTempState(); };
 
   const apply = async () => {
-    if (!validAmt) return alert('اكتب مبلغ الزيادة (مثال: 25) أو النقصان بالسالب (مثال: -10)');
+    if (!chosen.length) return alert('اختار صنف واحد على الأقل');
+    if (!amount) return alert('اكتب مبلغ الزيادة أو النقصان');
     if (!applyBranch && !applyTalabat && !applyOptions) return alert('اختار حاجة واحدة على الأقل تتعدل');
-    if (targets.length === 0) return alert('لا توجد أصناف مطابقة للاختيار');
-    if (!window.confirm(`هيتعدل سعر ${targets.length} صنف بمقدار ${amt > 0 ? '+' : ''}${amt} ج. متأكد؟`)) return;
+    if (!window.confirm(`هيتطبق سعر مؤقت ${amount > 0 ? '+' : ''}${amount} ج على ${chosen.length} صنف. السعر الأصلي محفوظ وتقدر تلغي الكل مرة واحدة. متأكد؟`)) return;
     setSaving(true);
     try {
-      const res = await adminFetch('/api/admin/items/bulk-price', {
+      const res = await adminFetch('/api/admin/items/temp-price', {
         method: 'POST',
-        body: JSON.stringify({ scope, category, itemIds: selected, amount: amt, applyBranch, applyTalabat, applyOptions })
+        body: JSON.stringify({ itemIds: selected, amount, applyBranch, applyTalabat, applyOptions })
       });
       const data = await res.json();
       if (!res.ok) alert(data.error || 'حصل خطأ');
       else {
-        alert(`تم تعديل أسعار ${data.updated} صنف ✅${data.skippedBase ? `\nاتخطى ${data.skippedBase} صنف سعره الأساسي صفر (بيتسعر بالاختيارات)` : ''}${data.skippedNonPositive ? `\nاتخطى ${data.skippedNonPositive} سعر كان هيبقى صفر أو أقل` : ''}`);
-        setSelected([]); setAmount('');
-        fetchItems();
+        alert(`اتطبقت الأسعار المؤقتة على ${data.updated} صنف ✅${data.skippedBase ? `\nاتخطى ${data.skippedBase} صنف سعره الأساسي صفر (بيتسعر بالاختيارات)` : ''}${data.skippedNonPositive ? `\nاتخطى ${data.skippedNonPositive} سعر كان هيبقى صفر أو أقل` : ''}`);
+        setSelected([]);
+        await refreshAll();
       }
     } catch (err) { alert('تعذر الاتصال بالسيرفر'); }
     setSaving(false);
   };
 
-  const scopeBtn = (value, label) => (
-    <button type="button" onClick={() => setScope(value)} className={`px-4 py-2 rounded-xl text-sm font-black border ${scope === value ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#0A0407] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>
-  );
+  const revert = async (ids, label) => {
+    if (!window.confirm(ids.length ? `هيرجع السعر الأصلي لـ ${label}. متأكد؟` : 'متأكد؟ كل الأسعار المؤقتة هترجع لأصلها مرة واحدة.')) return;
+    setSaving(true);
+    try {
+      const res = await adminFetch('/api/admin/items/temp-price/revert', {
+        method: 'POST',
+        body: JSON.stringify({ itemIds: ids })
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error || 'حصل خطأ');
+      else {
+        alert(ids.length ? `رجع السعر الأصلي لـ ${label} ↩️` : 'اتلغت كل الأسعار المؤقتة ورجعت الأسعار الأصلية ↩️');
+        await refreshAll();
+      }
+    } catch (err) { alert('تعذر الاتصال بالسيرفر'); }
+    setSaving(false);
+  };
+
+  const priceCell = (current, zeroLabel) => {
+    const cur = Number(current) || 0;
+    if (cur <= 0) return <span className="text-zinc-500">{zeroLabel}</span>;
+    const next = Math.round((cur + amount) * 100) / 100;
+    if (next <= 0) return <span><span className="line-through text-zinc-500">{fmt(cur)}</span> ← <span className="text-red-400 font-bold">هيبقى صفر أو أقل — هيتخطى</span></span>;
+    return <span><span className="line-through text-zinc-500">{fmt(cur)}</span> ← <span className={`font-black ${amount < 0 ? 'text-red-400' : 'text-green-400'}`}>{fmt(next)}</span></span>;
+  };
+
+  const thumb = (i) => i.image
+    ? <img src={i.image} alt="" className="w-11 h-11 rounded-xl object-cover flex-none bg-[#241014]" />
+    : <span className="w-11 h-11 rounded-xl flex-none bg-gradient-to-br from-[#FF4500] to-[#7C2D12] flex items-center justify-center text-xl">🍔</span>;
 
   return (
     <div className="bg-[#100609] border border-[#FF4500]/40 rounded-[2rem] p-6 mt-10">
-      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-right">
-        <span className="text-xl font-black text-[#FFB800]">💰 زيادة الأسعار</span>
-        <span className="text-zinc-400 text-lg">{open ? '▲' : '▼'}</span>
+      <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex flex-wrap items-center justify-between gap-3 text-right">
+        <span className="text-xl font-black text-[#FFB800]">💰 أسعار مؤقتة</span>
+        <span className="flex items-center gap-3">
+          <span className={`px-4 py-1.5 rounded-full text-sm font-black ${activeItems.length ? 'bg-[#FF4500] text-white' : 'bg-zinc-800 text-zinc-300'}`}>
+            {activeItems.length ? `أسعار مؤقتة مفعّلة على ${activeItems.length} صنف${sinceTxt ? ` منذ ${sinceTxt}` : ''}` : 'لا توجد أسعار مؤقتة'}
+          </span>
+          <span className="text-zinc-400 text-lg">{open ? '▲' : '▼'}</span>
+        </span>
       </button>
+      <p className="text-[#FED7AA] text-sm mt-3">السعر الأصلي محفوظ، والإلغاء بيرجع كل حاجة زي ما كانت.</p>
+
       {open && (
-        <div className="mt-6 space-y-5">
-          <div className="flex flex-wrap gap-3 items-center">
-            {scopeBtn('all', 'كل المنيو')}
-            {scopeBtn('category', 'تصنيف معين')}
-            {scopeBtn('selected', 'أصناف مختارة')}
-            {scope === 'category' && (
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">
-                <option value="">اختر التصنيف</option>
-                {categories.map(c => <option key={c._id} value={c.name}>{c.name}</option>)}
-              </select>
-            )}
-            <label className="flex items-center gap-2 text-white text-sm font-bold">المبلغ (ج)
-              <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="25" className="w-28 bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white" />
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-5 text-sm text-zinc-200 font-bold">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={applyBranch} onChange={(e) => setApplyBranch(e.target.checked)} /> تطبيق على سعر الفرع</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={applyTalabat} onChange={(e) => setApplyTalabat(e.target.checked)} /> تطبيق على سعر طلبات</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={applyOptions} onChange={(e) => setApplyOptions(e.target.checked)} /> تطبيق على الأحجام والخيارات والإضافات</label>
-          </div>
-          <p className="text-[11px] text-zinc-500">نسبة الخصم والتكلفة مش هيتغيروا — السعر بعد الخصم هيزيد بنفس النسبة. سعر طلبات اللي مش متسجل (صفر) مش هيتلمس.</p>
-          {scope === 'selected' && (
-            <div className="space-y-3">
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث عن صنف..." className="w-full bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" />
-              <div className="max-h-64 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {searchable.map(i => (
-                  <label key={i._id} className="flex items-center gap-2 bg-[#0A0407] border border-[#1F0A0E] rounded-xl px-3 py-2 text-sm text-zinc-200">
-                    <input type="checkbox" checked={selected.includes(i._id)} onChange={() => toggle(i._id)} />
-                    <span className="flex-1">{i.nameAr || i.name}</span><span className="text-zinc-400">{fmt(Number(i.price) || 0)}</span>
-                  </label>
-                ))}
-              </div>
+        <div className="mt-6 space-y-8">
+          <div>
+            <p className="text-[#FB923C] font-black text-base mb-3">١) اختر الأصناف</p>
+            <div className="flex flex-wrap gap-2 mb-3">
+              {catNames.map(c => (
+                <button key={c} type="button" onClick={() => setCatFilter(c)} className={`px-4 py-2 rounded-full text-sm border ${catFilter === c ? 'bg-[#FF4500] text-white border-[#FF4500] font-black' : 'bg-[#241014] text-orange-100 border-[#FF4500]/50'}`}>{c}</button>
+              ))}
             </div>
-          )}
-          {validAmt && targets.length > 0 && (
-            <div className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-4 max-h-72 overflow-y-auto">
-              <p className="text-[#FFB800] font-black text-sm mb-3">معاينة قبل التنفيذ — {targets.length} صنف</p>
-              <div className="space-y-1.5 text-sm text-zinc-200">
-                {targets.map(i => (
-                  <div key={i._id} className="flex flex-wrap justify-between gap-2 border-b border-[#1F0A0E] pb-1.5">
-                    <span>{i.nameAr || i.name}</span>
-                    <span className="text-zinc-400">
-                      {applyBranch && ((Number(i.price) || 0) > 0 ? `${fmt(i.price)} ← ${fmt(i.price + amt)}` : 'سعر أساسي صفر — هيتخطى')}
-                      {applyTalabat && (Number(i.talabatPrice) > 0 ? ` | طلبات ${fmt(i.talabatPrice)} ← ${fmt(i.talabatPrice + amt)}` : ' | طلبات مش متسجل')}
-                      {applyOptions && ' | + الأحجام والخيارات'}
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث باسم الصنف..." className="w-full bg-[#12080A] border border-[#FF4500]/40 rounded-xl px-4 py-3 text-white text-sm mb-3" />
+            <div className="flex flex-wrap gap-2 items-center mb-3">
+              <button type="button" onClick={selectVisible} className="bg-zinc-800 text-white px-4 py-2.5 rounded-xl text-sm font-bold">✓ تحديد كل الظاهر</button>
+              <button type="button" onClick={clearSel} className="bg-zinc-800 text-white px-4 py-2.5 rounded-xl text-sm font-bold">✕ إلغاء التحديد</button>
+              <span className="text-[#FDBA74] font-black text-sm mr-auto">مختار {selected.length} صنف</span>
+            </div>
+            <div className="max-h-96 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 gap-2 pr-1">
+              {visible.length === 0 && <p className="text-zinc-500 text-sm text-center py-6">لا توجد أصناف مطابقة</p>}
+              {visible.map(i => {
+                const temp = tempMap[i._id]?.tempPrice;
+                const on = selected.includes(i._id);
+                return (
+                  <label key={i._id} className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 cursor-pointer border ${on ? 'bg-[#33150D] border-[#FF4500]' : 'bg-[#241014] border-white/10'}`}>
+                    <input type="checkbox" checked={on} onChange={() => toggle(i._id)} className="w-5 h-5 flex-none accent-[#FF4500]" />
+                    {thumb(i)}
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-bold text-white text-sm truncate">{i.nameAr || i.name}</span>
+                      <span className="block text-zinc-400 text-xs">{i.category}{temp ? ' • سعر مؤقت' : ''}</span>
                     </span>
-                  </div>
-                ))}
+                    <span className="text-left flex-none">
+                      {temp?.appliedBranch && temp.originalPrice !== undefined && temp.originalPrice !== null && (
+                        <span className="block line-through text-zinc-500 text-xs">{fmt(temp.originalPrice)}</span>
+                      )}
+                      <b className="text-[#FB923C]">{fmt(i.price)}</b>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[#FB923C] font-black text-base mb-3">٢) المبلغ — زيادة أو نقصان</p>
+            <div className="flex items-center justify-center gap-4 my-2">
+              <button type="button" onClick={() => setAmount(a => Math.round((a + 5) * 100) / 100)} className="w-[52px] h-[52px] rounded-full bg-green-600 text-white text-2xl font-black">+</button>
+              <div className="text-center min-w-[150px]">
+                <span className={`text-4xl font-black ${amount >= 0 ? 'text-green-400' : 'text-red-400'}`}>{amount > 0 ? '+' : ''}{amount}</span>
+                <span className="block text-xs text-[#FDBA74] font-bold mt-1">جنيه لكل صنف مختار</span>
+              </div>
+              <button type="button" onClick={() => setAmount(a => Math.round((a - 5) * 100) / 100)} className="w-[52px] h-[52px] rounded-full bg-red-600 text-white text-2xl font-black">−</button>
+            </div>
+            <div className="flex flex-wrap gap-2 justify-center my-4">
+              {[10, 25, 50, -10, -25].map(v => (
+                <button key={v} type="button" onClick={() => setAmount(v)} className="px-4 py-2 rounded-full bg-[#241014] text-orange-100 border border-[#FF4500]/50 font-black text-sm">{v > 0 ? `+${v}` : `−${Math.abs(v)}`}</button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2 justify-center items-center mb-4">
+              <label className="text-zinc-200 text-sm font-bold">أو مبلغ تاني:</label>
+              <input type="number" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="مثال: 30 أو -15" className="w-36 bg-[#12080A] border border-[#FF4500]/40 rounded-xl px-3 py-2.5 text-white text-center" />
+              <button type="button" onClick={useCustom} className="bg-[#FF4500] hover:bg-[#E03D00] text-white px-5 py-2.5 rounded-xl font-black text-sm">استخدمه</button>
+            </div>
+            <div className="flex flex-wrap gap-2 justify-center">
+              {[
+                ['سعر الفرع', applyBranch, setApplyBranch],
+                ['سعر طلبات', applyTalabat, setApplyTalabat],
+                ['الأحجام والخيارات والإضافات', applyOptions, setApplyOptions]
+              ].map(([label, val, setter]) => (
+                <label key={label} className="flex items-center gap-2 bg-[#241014] border border-white/10 rounded-full px-4 py-2.5 cursor-pointer text-sm text-zinc-100 font-bold">
+                  <input type="checkbox" checked={val} onChange={(e) => setter(e.target.checked)} className="w-5 h-5 accent-[#FF4500]" /> {label}
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-zinc-500 text-center mt-3">نسبة الخصم والتكلفة مش هيتغيروا — السعر بعد الخصم هيتغير بنفس النسبة. سعر طلبات اللي مش متسجل (صفر) مش هيتلمس.</p>
+          </div>
+
+          <div>
+            <p className="text-[#FB923C] font-black text-base mb-3">٣) معاينة قبل التطبيق</p>
+            {chosen.length === 0 ? (
+              <p className="text-zinc-500 text-sm text-center py-6">اختر أصناف من فوق عشان تشوف الأسعار القديمة والجديدة هنا</p>
+            ) : (
+              <div className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-4 max-h-80 overflow-y-auto">
+                <div className="space-y-2 text-sm text-zinc-200">
+                  {chosen.map(i => (
+                    <div key={i._id} className="flex flex-wrap justify-between gap-2 border-b border-[#1F0A0E] pb-2">
+                      <span className="font-bold">{i.nameAr || i.name}</span>
+                      <span className="text-zinc-300">
+                        {applyBranch && <>سعر الفرع: {priceCell(i.price, 'سعر أساسي صفر — هيتخطى')}</>}
+                        {applyTalabat && <> | سعر طلبات: {priceCell(i.talabatPrice, 'غير مسعّر')}</>}
+                        {applyOptions && ' | + الأحجام والخيارات والإضافات'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[#FED7AA] text-sm mt-3">هيتأثر {chosen.length} صنف بمبلغ {amount > 0 ? '+' : ''}{amount} جنيه{applyOptions ? '، والأحجام والخيارات والإضافات كمان' : ''}. دي أسعار مؤقتة وتقدر تلغيها كلها مرة واحدة في أي وقت.</p>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-3 mt-4">
+              <button type="button" onClick={apply} disabled={!canApply} className={`flex-1 px-6 py-4 rounded-xl font-black text-base ${canApply ? 'bg-green-600 hover:bg-green-700 text-white' : 'bg-zinc-700 text-zinc-400'}`}>{saving ? '...' : '✅ تطبيق الأسعار المؤقتة'}</button>
+              <button type="button" onClick={clearSel} className="flex-1 bg-zinc-800 text-white px-6 py-4 rounded-xl font-bold text-base">إلغاء</button>
+            </div>
+          </div>
+
+          {activeItems.length > 0 && (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <p className="text-white font-black text-lg">🟢 أسعار مؤقتة مفعّلة دلوقتي</p>
+                <button type="button" disabled={saving} onClick={() => revert([], 'الكل')} className="bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white px-5 py-3 rounded-xl font-black text-sm">↩️ إلغاء كل الأسعار المؤقتة</button>
+              </div>
+              <p className="text-[#FED7AA] text-sm mb-3">دوس ✕ جنب أي صنف عشان ترجّع سعره الأصلي لوحده، أو «إلغاء الكل» عشان ترجّع كل الأسعار مرة واحدة.</p>
+              <div className="space-y-2">
+                {activeItems.map(i => {
+                  const temp = tempMap[i._id].tempPrice;
+                  return (
+                    <div key={i._id} className="flex items-center gap-3 bg-[#241014] border border-green-500/40 rounded-2xl px-3 py-2.5">
+                      {thumb(i)}
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-bold text-white text-sm truncate">{i.nameAr || i.name}</span>
+                        <span className="block text-zinc-400 text-xs">{i.category}</span>
+                      </span>
+                      <span className="text-sm text-zinc-200 text-left">
+                        {temp.appliedBranch && temp.originalPrice !== undefined && temp.originalPrice !== null && (
+                          <span><span className="line-through text-zinc-500">{fmt(temp.originalPrice)}</span> ← <b className="text-green-400">{fmt(i.price)}</b></span>
+                        )}
+                        {temp.appliedTalabat && Number(temp.originalTalabatPrice) > 0 && (
+                          <span className="block text-xs mt-0.5">طلبات: <span className="line-through text-zinc-500">{fmt(temp.originalTalabatPrice)}</span> ← <b className="text-green-400">{fmt(i.talabatPrice)}</b></span>
+                        )}
+                        {temp.appliedOptions && <span className="block text-xs text-zinc-400 mt-0.5">+ الأحجام والخيارات والإضافات</span>}
+                      </span>
+                      <button type="button" title="رجّع السعر الأصلي" disabled={saving} onClick={() => revert([i._id], i.nameAr || i.name)} className="w-9 h-9 rounded-full bg-zinc-800 text-white flex-none disabled:opacity-60">✕</button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
-          <div className="flex gap-3">
-            <button type="button" onClick={apply} disabled={saving || !validAmt || targets.length === 0} className={`px-6 py-3 rounded-xl font-black ${saving || !validAmt || targets.length === 0 ? 'bg-zinc-700 text-zinc-400' : 'bg-green-600 hover:bg-green-700 text-white'}`}>{saving ? '...' : '✅ تأكيد الزيادة'}</button>
-            <button type="button" onClick={() => setOpen(false)} className="bg-zinc-800 text-white px-6 py-3 rounded-xl font-bold">إلغاء</button>
-          </div>
         </div>
       )}
     </div>
@@ -1300,7 +1437,7 @@ const AdminPanel = ({ menuItems, categories, siteSettings, lang, fetchItems, fet
         </div>
       </form>
 
-      <BulkPricePanel menuItems={menuItems} categories={categories} adminFetch={adminFetch} fetchItems={fetchItems} />
+      <TempPricePanel menuItems={menuItems} categories={categories} adminFetch={adminFetch} fetchItems={fetchItems} />
       <BulkDiscountPanel menuItems={menuItems} categories={categories} adminFetch={adminFetch} fetchItems={fetchItems} />
       <ImageOptimizerPanel menuItems={menuItems} siteSettings={siteSettings} adminFetch={adminFetch} fetchItems={fetchItems} fetchSettings={fetchSettings} />
 
