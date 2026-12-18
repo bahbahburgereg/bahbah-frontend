@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { API_BASE, OFFLINE_SITE, POS_PAYS, bridgeFetch, cacheOfflineCustomer, cacheOfflinePromo, findOfflineCustomer, findOfflinePromo, isEgMobile, lowestPrice, normalizeEgPhoneInput, normalizePhoneDigits, posGroupsOf, readOfflineMenu, readPosPresets, saveOfflineShift, splitError, stripMoney, useOfflineSync, writeOfflineMenu } from '../shared';
+import { API_BASE, OFFLINE_SITE, bridgeFetch, cacheOfflineCustomer, findOfflineCustomer, isEgMobile, lowestPrice, normalizeEgPhoneInput, normalizePhoneDigits, posGroupsOf, readOfflineMenu, readPosPresets, saveOfflineShift, splitError, stripMoney, useOfflineSync, writeOfflineMenu } from '../shared';
+
+// تسميات الدفع بالفصحى لشاشة نقطة البيع فقط — تسميات shared.js تظهر في الإيصالات والتقارير فلا تُمسّ
+const POS_PAY_LABELS = [['cash', '💵 نقدًا'], ['visa', '💳 بطاقة'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']];
 import { OpenShiftForm, SplitEditor } from './shared';
 
 export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpened, editOrder, onEditFinished, onEditSaved, shift, onOfflineUploaded }) => {
@@ -52,7 +55,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [presets, setPresets] = useState(readPosPresets);
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
-  const [accountName, setAccountName] = useState('');
+  const [showCustModal, setShowCustModal] = useState(false);
   const [locUrl, setLocUrl] = useState('');
   const [phoneHint, setPhoneHint] = useState(null);
   const [address, setAddress] = useState('');
@@ -62,10 +65,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [toast, setToast] = useState('');
   // ===== وضع الأوفلاين =====
   const [menuFromCache, setMenuFromCache] = useState(false);
-  const [promoCodeInput, setPromoCodeInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState(null);
-  const [promoMsg, setPromoMsg] = useState('');
-  const [promoPending, setPromoPending] = useState(false);
   const [uploadedMap, setUploadedMap] = useState({});
   const offline = useOfflineSync(authFetch, shift, (real) => {
     if (real?.tempNo && real?.orderId) setUploadedMap((m) => ({ ...m, [real.tempNo]: real.orderId }));
@@ -97,11 +96,16 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     setDiscountReason(editOrder.discountReason || '');
     setOrderNote(editOrder.orderNote || '');
     setShowNote(!!editOrder.orderNote);
+    setCustName(editOrder.customerName && editOrder.customerName !== '-' && editOrder.customerName !== 'طلبات' ? editOrder.customerName : '');
+    setCustPhone(editOrder.customerPhone && editOrder.customerPhone !== '-' ? editOrder.customerPhone : '');
+    setAddress(editOrder.customerAddress || '');
+    setLocUrl(editOrder.locationUrl || '');
+    setPhoneHint(null);
   }, [editOrder && editOrder._id]);
 
   const resetForm = () => {
     clientRefRef.current = null;
-    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAccountName(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup'); clearPromoCode();
+    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setShowCustModal(false); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup');
   };
   const cancelEdit = () => {
     setCart(stashRef.current || []); stashRef.current = null; resetForm();
@@ -240,7 +244,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
 
   const changeQty = (key, d) => setCart(prev => prev.map(l => (l.key === key ? { ...l, qty: l.qty + d } : l)).filter(l => l.qty > 0));
   const removeLine = (key) => setCart(prev => prev.filter(l => l.key !== key));
-  const clearCart = () => { if (cart.length === 0) return; if (window.confirm('تمسح كل الأصناف من السلة؟')) setCart([]); };
+  const clearCart = () => { if (cart.length === 0) return; if (window.confirm('حذف كل الأصناف من الطلب؟')) setCart([]); };
 
   const itemsTotal = cart.reduce((s, l) => s + l.unit * l.qty, 0);
   const discountAmount = discountType === 'amount' ? Math.min(Math.max(0, Math.round((Number(discount) || 0) * 100) / 100), itemsTotal) : Math.round(itemsTotal * discount / 100);
@@ -312,47 +316,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     setDiscount(s);
     if (Number(s) > 0 && discountReason.trim().length < 2) setDiscountReason('خصم طلبات');
   };
-  // كود خصم في شاشة الكاشير: أونلاين بيتأكد من السيرفر وبيتحفظ في الكاش؛ أوفلاين
-  // بيتقبل بس لو اتأكد منه قبل كده على نفس المجموع، غير كده الأوردر بيتسجل من
-  // غير خصم وبيتعلّم إن الكود مستني التحقق بعد رجوع النت (والسيرفر يطبّقه لو صالح).
-  const applyPromoCode = async () => {
-    const code = promoCodeInput.trim().toUpperCase();
-    if (!code) return;
-    if (appliedPromo) return;
-    if (discount > 0) return setPromoMsg('فيه خصم يدوي — امسحه الأول عشان تطبّق الكود');
-    setPromoMsg('');
-    const onlineNow = await offline.checkOnline();
-    if (onlineNow) {
-      try {
-        const r = await fetch(`${API_BASE}/api/promo-codes/validate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, itemsTotal, itemIds: cart.map((l) => l._id) }) });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) return setPromoMsg(d.error || 'الكود مش صالح');
-        const amt = Number(d.discountAmount) || 0;
-        if (amt <= 0) return setPromoMsg('الكود ده مش بيعمل خصم على الأوردر ده');
-        cacheOfflinePromo({ code: d.code || code, discountAmount: amt, itemsTotal, validatedAt: new Date().toISOString() });
-        setAppliedPromo({ code: d.code || code, discountAmount: amt });
-        setDiscountType('amount'); setDiscount(amt); setDiscountReason(`كود ${d.code || code}`);
-        setPromoMsg(`✅ الكود اتطبّق: خصم ${amt} ج`);
-      } catch { setPromoMsg('تعذّر التحقق من الكود — اتأكد من النت'); }
-    } else {
-      const cached = findOfflinePromo(code, itemsTotal);
-      if (cached) {
-        setAppliedPromo({ code: cached.code, discountAmount: cached.discountAmount });
-        setDiscountType('amount'); setDiscount(cached.discountAmount); setDiscountReason(`كود ${cached.code}`);
-        setPromoMsg(`✅ الكود اتطبّق من النسخة المحفوظة: خصم ${cached.discountAmount} ج`);
-      } else {
-        setPromoPending(true);
-        setPromoMsg('⚠️ النت فاصل والكود ده مش متأكد منه قبل كده — الأوردر هيتسجل من غير خصم، ولو الكود صالح هيتطبّق لوحده بعد رجوع النت');
-      }
-    }
-  };
-  const clearPromoCode = () => {
-    const wasPromo = appliedPromo || promoPending;
-    setPromoCodeInput(''); setAppliedPromo(null); setPromoMsg(''); setPromoPending(false);
-    if (wasPromo && discountReason.startsWith('كود ')) { setDiscount(0); setDiscountType('percent'); setDiscountReason(''); }
-  };
-
-
   // تبديل نوع الخصم (% أو ج) — بيصفّر القيمة المكتوبة عشان النوعين ميتلخبطوش
   const setDiscountMode = (t) => { setDiscountType(t); setDiscount(0); };
 
@@ -395,19 +358,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     return () => { cancelled = true; };
   }, [custPhone, orderType, zones.length]);
 
-  // لو رقم تليفون الأوردر ده اتكتب قبل كده مع اسم شخص، اسم الشخص يتملّى لوحده (من أوردرات متوسمة قبل كده بس)
-  useEffect(() => {
-    if (editOrder) return;
-    const p = normalizePhoneDigits(custPhone);
-    if (!p || p.length < 6) return;
-    const t = setTimeout(() => {
-      authFetch(`/api/pos/account-name?phone=${encodeURIComponent(p)}`).then((r) => r.json()).then((d) => {
-        if (d && d.name) setAccountName((prev) => (prev.trim() ? prev : d.name));
-      }).catch(() => {});
-    }, 400);
-    return () => clearTimeout(t);
-  }, [custPhone]);
-
   const resetCustomerPin = async () => {
     const p = normalizePhoneDigits(custPhone);
     if (!isEgMobile(p)) return;
@@ -425,7 +375,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const submitEdit = async () => {
     if (busy) return;
     if (!(await offline.checkOnline())) return alert('التعديل محتاج نت — استنى لما النت يرجع وحاول تاني');
-    if (cart.length === 0) return alert('الأوردر لازم يفضل فيه صنف. لو عايز تلغيه استخدم زرار الإلغاء');
+    if (cart.length === 0) return alert('يجب أن يبقى في الطلب صنف واحد على الأقل. للإلغاء استخدم زر الإلغاء');
+    if (custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01) أو اتركه فارغًا');
     if (discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
     if (pay === 'split') { const se = splitError(splitRows, total); if (se) return alert(se); }
     setBusy(true);
@@ -442,9 +393,20 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       if (!res.ok) {
         alert(data.error || 'التعديل ما اتحفظش');
       } else {
-        const done = data.order;
+        let done = data.order;
+        // بيانات العميل لا يقبلها تعديل الطلب نفسه، فتُحفظ بعده من نقطة بيانات العميل
+        const custChanged = custName.trim() !== (editOrder.customerName === '-' || editOrder.customerName === 'طلبات' ? '' : (editOrder.customerName || ''))
+          || normalizePhoneDigits(custPhone) !== normalizePhoneDigits(editOrder.customerPhone === '-' ? '' : (editOrder.customerPhone || ''))
+          || address.trim() !== (editOrder.customerAddress || '') || locUrl.trim() !== (editOrder.locationUrl || '');
+        try {
+          const cres = !custChanged ? { ok: true, json: async () => ({}) } : await authFetch(`/api/orders/${editOrder._id || editOrder.orderId}/customer`, { method: 'PUT', body: JSON.stringify({ customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), area: zone ? zone.name : (editOrder.area || editOrder.zoneName || ''), location: locUrl.trim() }) });
+          const cdata = await cres.json().catch(() => ({}));
+          if (!cres.ok) alert(cdata.error || 'حُفظ تعديل الطلب، لكن بيانات العميل لم تُحفظ');
+          else if (cdata.order) done = cdata.order;
+        } catch (e) { if (e.message !== 'unauthorized') alert('حُفظ تعديل الطلب، لكن تعذّر حفظ بيانات العميل'); }
+
         setCart(stashRef.current || []); stashRef.current = null; resetForm();
-        setToast(data.changed === false ? 'مفيش تغيير يتحفظ' : `✅ اتعدّل أوردر #${done.shiftReceiptNo || done.orderId}`);
+        setToast(data.changed === false ? 'لا يوجد تغيير لحفظه' : `✅ عُدّل الطلب #${done.shiftReceiptNo || done.orderId}`);
         if (onEditSaved) onEditSaved(done, data);
       }
     } catch (e) {
@@ -457,13 +419,13 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const submit = async () => {
     if (editOrder) return submitEdit();
     if (busy) return;
-    if (shiftOpen === false) return alert('افتح وردية الأول');
-    if (cart.length === 0) return alert('السلة فاضية');
-    if (orderType === 'talabat' && !talabatNo.trim()) return alert('اكتب رقم أوردر طلبات');
-    if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) return alert('اكتب أجرة الدليفري لأوردر طلبات (توصيل المطعم)');
-    if (orderType === 'delivery' && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('اكتب رقم تليفون العميل الأول (11 رقم بيبدأ بـ 01)');
-    if (orderType !== 'delivery' && custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم العميل غلط (11 رقم بيبدأ بـ 01) أو سيبه فاضي');
-    if (orderType === 'delivery' && !address.trim()) return alert('اكتب عنوان التوصيل');
+    if (shiftOpen === false) return alert('افتح وردية أولًا');
+    if (cart.length === 0) return alert('الطلب فارغ');
+    if (orderType === 'talabat' && !talabatNo.trim()) return alert('⚠️ رقم طلب طلبات إلزامي');
+    if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) return alert('اكتب أجرة السائق لطلب طلبات (توصيل المطعم)');
+    // المطبخ أولًا: يُرسل الطلب ولو نقص الاسم/الهاتف/العنوان، وتُستكمل البيانات قبل إتمامه.
+    // لكن إن كُتب رقم هاتف وجب أن يكون صحيحًا.
+    if (custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01) أو اتركه فارغًا');
     if (!(orderType === 'talabat' && talabatDelivery === 'talabat') && discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
     if (pay === 'split') { const se = splitError(splitRows, total); if (se) return alert(se); }
     setBusy(true);
@@ -482,9 +444,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
         orderType, paymentMethod: pay, talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount, discountAmount: sendDiscountType === 'amount' ? sendDiscount : undefined,
         discountReason: sendDiscountReason, orderNote: orderNote.trim(),
-        accountName: accountName.trim(), accountPhone: normalizePhoneDigits(custPhone),
-        promoCode: appliedPromo ? appliedPromo.code : (promoPending ? promoCodeInput.trim().toUpperCase() : undefined),
-        promoPendingVerification: promoPending || undefined,
+        accountName: '', accountPhone: '',
         customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
         zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
         offlineSnapshot: { items: cart.map(l => ({ name: l.name, quantity: l.qty, price: l.unit, modifiers: l.modifiersInfo, notes: l.notes })), itemsTotal, discountAmount: effDiscountAmount, deliveryFee: fee, grandTotal: total },
@@ -510,17 +470,15 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
           talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount,
           discountAmount: effDiscountAmount, discountReason: sendDiscountReason, orderNote: orderNote.trim(),
-          accountName: accountName.trim(), accountPhone: normalizePhoneDigits(custPhone),
+          accountName: '', accountPhone: '',
           customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
           zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
           items: cart.map((l) => ({ itemId: l._id, name: l.name, price: l.unit, quantity: l.qty, modifiers: l.modifiersInfo, notes: l.notes })),
           itemsTotal, grandTotal: total, createdAt: queued.createdAt, offline: true,
-          ...(payload.promoPendingVerification ? { promoPendingVerification: true, promoCode: payload.promoCode } : {}),
         };
         onCreated(localOrder);
         setToast(`✅ اتسجل أوفلاين ${queued.tempNo} — هيترفع لوحده لما النت يرجع${queued.bridgeWarn ? ' ⚠️ البرنامج المحلي مش شغال، الأوردر محفوظ في المتصفح بس — شغّل start.bat' : ''}`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAccountName(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
-        clearPromoCode();
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
         setBusy(false);
         return;
       }
@@ -531,14 +489,33 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       } else {
         clientRefRef.current = null;
         onCreated(data);
-        setToast(`✅ أوردر #${data.orderId} اتبعت للمطبخ`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAccountName(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setToast(`✅ أُرسل الطلب #${data.orderId} إلى المطبخ`);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
       }
     } catch (e) {
       if (e.message === 'unauthorized') alert('انتهت الجلسة، سجّل دخول تاني وحاول تاني — الأوردر مش هيتكرر.');
       else alert('تعذّر الوصول للسيرفر، اتأكد من النت وحاول تاني — لو الأوردر اتسجّل قبل كده مش هيتكرر.');
     }
     setBusy(false);
+  };
+
+  // ملخص بيانات العميل تحت رأس الطلب (يظهر بعد ملء البيانات من زر +)
+  const custChip = (() => {
+    if (orderType === 'pickup') return [custName.trim(), custPhone.trim()].filter(Boolean).join(' · ');
+    if (orderType === 'delivery') {
+      const who = [custName.trim(), custPhone.trim(), address.trim()].filter(Boolean).join(' · ');
+      if (!who) return '';
+      const areaFee = zone ? `${zone.name} · رسوم التوصيل ${fee} جنيه` : (fee > 0 ? `رسوم يدوية · رسوم التوصيل ${fee} جنيه` : '');
+      return [who, areaFee].filter(Boolean).join(' · ');
+    }
+    if (!custPhone.trim() && !(talabatDelivery === 'own' && (custName.trim() || address.trim()))) return '';
+    const base = `${talabatDelivery === 'own' ? '🚗 توصيل المطعم' : '🛵 توصيل طلبات'} · ${[custName.trim(), custPhone.trim()].filter(Boolean).join(' · ')}`;
+    return talabatDelivery === 'own' ? `${base} · أجرة السائق ${talabatDriverFee || 60} ج` : base;
+  })();
+  const custModalTitles = {
+    pickup: ['بيانات العميل — استلام', 'اختياري، إن أراد العميل ترك اسمه ورقمه.'],
+    delivery: ['بيانات العميل — توصيل', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم والهاتف والعنوان إلزامية قبل إتمام الطلب.'],
+    talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل. رقم الهاتف إلزامي دائمًا، ومع توصيل المطعم الاسم والعنوان إلزاميان أيضًا قبل إتمام الطلب.']
   };
 
   const typeBtn = (key, label) => (
@@ -632,15 +609,20 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
 
       {/* السلة */}
       <div className="w-[420px] max-w-[46vw] shrink-0 bg-[#100609] border border-[#FF4500]/40 rounded-2xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#1F0A0E] bg-[#180A0E]">
-          <span className="font-black text-[#FFB800]">{editOrder ? `✏️ تعديل أوردر #${editOrder.shiftReceiptNo || editOrder.orderId}` : '🧾 الأوردر'} ({cart.reduce((s, l) => s + l.qty, 0)})</span>
+        <div className="flex items-center gap-3 px-4 py-2.5 border-b border-[#1F0A0E] bg-[#180A0E]">
+          <span className="font-black text-[#FFB800]">{editOrder ? `✏️ تعديل طلب #${editOrder.shiftReceiptNo || editOrder.orderId}` : '🧾 الطلب'} ({cart.reduce((s, l) => s + l.qty, 0)})</span>
+          <div className="flex items-center gap-2" style={{ marginInlineStart: 'auto' }}>
+            <span className="text-[11px] font-black text-zinc-400 text-center leading-tight">بيانات<br />العميل</span>
+            <button type="button" title="بيانات العميل" onClick={() => setShowCustModal(true)} className={`w-10 h-10 rounded-full border-2 font-black text-xl leading-none shrink-0 transition ${custChip ? 'bg-green-600 border-green-600 text-white text-base' : 'bg-[#050304] border-[#FF4500] text-[#FFB800] hover:border-[#FFB800]'}`}>{custChip ? '✓' : '+'}</button>
+          </div>
           {editOrder
-            ? <button type="button" onClick={cancelEdit} className="text-xs bg-zinc-700 text-white px-3 py-1.5 rounded-lg font-bold">✖ إلغاء التعديل</button>
-            : <button type="button" onClick={clearCart} className="text-xs bg-red-500/15 text-red-400 px-3 py-1.5 rounded-lg font-bold">🗑️ مسح الكل</button>}
+            ? <button type="button" onClick={cancelEdit} className="text-xs bg-zinc-700 text-white px-3 py-1.5 rounded-lg font-bold shrink-0" style={{ marginInlineStart: 20 }}>✖ إلغاء التعديل</button>
+            : <button type="button" onClick={clearCart} className="text-xs bg-red-500/15 text-red-400 px-3 py-1.5 rounded-lg font-bold shrink-0" style={{ marginInlineStart: 20 }}>🗑️ حذف الكل</button>}
         </div>
+        {custChip && <div className="mx-3 mt-2 bg-green-500/15 border border-green-500/50 text-green-400 rounded-xl px-3 py-2 text-xs font-black leading-relaxed">👤 {custChip}</div>}
 
         <div className="flex-1 overflow-y-auto min-h-[96px]">
-          {cart.length === 0 ? <p className="text-zinc-600 text-center py-10 text-sm">اختار أصناف من المنيو</p> : cart.map(l => (
+          {cart.length === 0 ? <p className="text-zinc-600 text-center py-10 text-sm">اختر أصنافًا من القائمة</p> : cart.map(l => (
             <div key={l.key} className="px-3 py-1.5 border-b border-[#1F0A0E]">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-white text-sm flex-1">{l.name}</span>
@@ -659,170 +641,184 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           ))}
         </div>
 
-        {/* الجزء السفلي — كارت واحد مجمّع (الخيار 1): نوع الطلب والدفع والخصم والكود واسم الشخص وبيانات التوصيل والمجموع والتأكيد */}
+        {/* الجزء السفلي: نوع الطلب ثم الدفع ثم الخصم ثم الملاحظة — بيانات العميل في نافذة زر + */}
         <div className="border-t border-[#1F0A0E] bg-[#100609] p-2 overflow-y-auto max-h-[52%]">
-          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-2.5 space-y-2 shadow">
+          <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-2.5 space-y-3 shadow">
             {/* نوع الطلب */}
-            <div className="flex gap-2 items-start">
-              <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">نوع الطلب</span>
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex gap-2">
-                  {typeBtn('pickup', '🏪 استلام')}
-                  {typeBtn('delivery', '🛵 دليفيري')}
-                  {typeBtn('talabat', '🛍️ طلبات')}
-                </div>
-                {orderType === 'talabat' && <p className="text-[11px] text-orange-300 font-bold">🛍️ الأسعار دلوقتي هي أسعار طلبات</p>}
-                {orderType === 'talabat' && (
-                  <div className="bg-[#100609] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
-                    <input disabled={!!editOrder} value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم أوردر طلبات (اكتبه بإيدك)" className={inp} dir="ltr" />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم تليفون العميل *" autoComplete="tel" className={inp} dir="ltr" />
-                      <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل (اختياري)" autoComplete="name" className={inp} />
-                    </div>
-                    <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="عنوان العميل (اختياري)" className={inp} />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button type="button" onClick={() => pickTalabatDelivery('talabat')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'talabat' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل طلبات</button>
-                      <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-2.5 rounded-xl text-xs font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل المطعم</button>
-                    </div>
-                    {talabatDelivery === 'own' && (
-                      <>
-                        <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="خدمة التوصيل (ج) *" className={inp} dir="ltr" inputMode="decimal" />
-                        <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم الخدمة في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-                        <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="رسوم التوصيل في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-                        <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="الخصم في الإيصال (ج)" className={inp} dir="ltr" inputMode="decimal" />
-                        <p className="text-[11px] text-zinc-400 font-bold">🧾 إجمالي الإيصال: {total} ج (أصناف {itemsTotal} − خصم {discountAmount} + خدمة {Number(talabatServiceFee) || 0} + توصيل {Number(talabatDeliveryFee) || 0})</p>
-                      </>
-                    )}
-                  </div>
-                )}
-                {editOrder && orderType === 'delivery' && <p className="text-[11px] text-zinc-400">📍 {editOrder.customerAddress} — بيانات التوصيل مش بتتعدّل</p>}
-                {!editOrder && orderType === 'pickup' && (
-                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم العميل (اختياري — للإعلانات)" autoComplete="tel" className={inp} dir="ltr" />
-                )}
-                {!editOrder && orderType === 'delivery' && (
-                  <div className="bg-[#100609] border border-[#1F0A0E] rounded-xl p-2.5 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="📞 رقم التليفون أولاً (إجباري) *" autoComplete="tel" className={inp} dir="ltr" />
-                      <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل" autoComplete="name" className={inp} />
-                    </div>
-                    {phoneHint && (
-                      <div className="flex items-center gap-2">
-                        <p className="text-[11px] text-green-400 font-bold">✅ عميل سابق{phoneHint.orders ? ` (${phoneHint.orders} أوردر)` : ''} — اتملّت بياناته</p>
-                        <button type="button" onClick={resetCustomerPin} className="text-[11px] font-bold text-amber-400 underline hover:text-amber-300">مسح الرقم السري</button>
-                      </div>
-                    )}
-                    <div className="flex gap-2">
-                      <select value={zoneId} onChange={(e) => setZoneId(e.target.value)} className={inp + ' !w-[42%]'}>
-                        <option value="">رسوم يدوي</option>
-                        {zones.map(z => <option key={z._id} value={z._id}>{z.name} ({z.fee} ج)</option>)}
-                      </select>
-                      {!zone ? <input value={manualFee} onChange={(e) => setManualFee(e.target.value.replace(/\D/g, ''))} placeholder="رسوم التوصيل" className={inp} dir="ltr" /> : null}
-                    </div>
-                    <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل *" className={inp} />
-                    <input value={locUrl} onChange={(e) => setLocUrl(e.target.value)} placeholder="🗺️ رابط الموقع (اختياري — الصق لينك جوجل ماب)" className={inp} dir="ltr" />
-                  </div>
-                )}
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-400 font-black">نوع الطلب</p>
+              <div className="flex gap-2">
+                {typeBtn('pickup', '🏪 استلام')}
+                {typeBtn('delivery', '🛵 توصيل')}
+                {typeBtn('talabat', '🛍️ طلبات')}
               </div>
+              {orderType === 'talabat' && <p className="text-[11px] text-orange-300 font-bold">🛍️ الأسعار الحالية هي أسعار طلبات</p>}
+              {orderType === 'talabat' && (
+                <div className="space-y-1">
+                  <p className="text-xs text-zinc-400 font-black">رقم طلب طلبات <span className="text-red-400">*</span></p>
+                  <input disabled={!!editOrder} value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم طلب طلبات" className={inp} dir="ltr" />
+                </div>
+              )}
+              {editOrder && <p className="text-[11px] text-zinc-400 font-bold">بيانات العميل تُعدَّل من زر + في الأعلى{orderType === 'delivery' && editOrder.customerAddress ? ` — العنوان الحالي: ${editOrder.customerAddress}` : ''}</p>}
             </div>
 
-            {/* الدفع */}
-            <div className="flex gap-2 items-start">
-              <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">الدفع</span>
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="grid grid-cols-4 gap-1.5">
-                  {POS_PAYS.filter(([k]) => orderType !== 'talabat' || ['cash', 'visa'].includes(k)).map(([k, label]) => (
-                    <button key={k} type="button" onClick={() => setPay(k)} className={`py-2.5 rounded-xl text-xs font-black border transition ${orderType === 'talabat' ? 'col-span-2' : ''} ${pay === k ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-green-500'}`}>{label}</button>
-                  ))}
-                </div>
-                {orderType !== 'talabat' && (
-                  <button type="button" onClick={() => setPay('split')} className={`w-full py-2 rounded-xl text-xs font-black border transition ${pay === 'split' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-green-300 border-green-500/40 hover:border-green-500'}`}>✂️ دفع مقسّم (كاش + انستا / محفظة...)</button>
-                )}
-                {pay === 'split' && orderType !== 'talabat' && <SplitEditor total={total} rows={splitRows} setRows={setSplitRows} />}
+            {/* طريقة الدفع */}
+            <div className="space-y-2">
+              <p className="text-xs text-zinc-400 font-black">طريقة الدفع</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {POS_PAY_LABELS.filter(([k]) => orderType !== 'talabat' || ['cash', 'visa'].includes(k)).map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => setPay(k)} className={`py-2.5 rounded-xl text-xs font-black border transition ${orderType === 'talabat' ? 'col-span-2' : ''} ${pay === k ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-green-500'}`}>{label}</button>
+                ))}
               </div>
+              {orderType !== 'talabat' && (
+                <button type="button" onClick={() => setPay('split')} className={`w-full py-2 rounded-xl text-xs font-black border transition ${pay === 'split' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-green-300 border-green-500/40 hover:border-green-500'}`}>✂️ دفع مقسّم (نقدًا + إنستاباي / محفظة...)</button>
+              )}
+              {pay === 'split' && orderType !== 'talabat' && <SplitEditor total={total} rows={splitRows} setRows={setSplitRows} />}
             </div>
 
             {/* الخصم */}
-            <div className="flex gap-2 items-start">
-              <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">الخصم</span>
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-zinc-400 font-bold">خصم يدوي على أوردر الكاشير</span>
-                  {isAdmin && discountType === 'percent' && <button type="button" onClick={editPresets} className="text-[11px] text-zinc-500 underline">✏️ تعديل القيم</button>}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-zinc-400 font-black">الخصم</p>
+                {isAdmin && discountType === 'percent' && <button type="button" onClick={editPresets} className="text-[11px] text-zinc-500 underline">✏️ تعديل القيم</button>}
+              </div>
+              <div className="flex flex-wrap gap-1.5 items-center">
+                <button type="button" onClick={() => setDiscount(0)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discount === 0 ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-400 border-[#1F0A0E]'}`}>بلا خصم</button>
+                <div className="flex rounded-lg overflow-hidden border border-[#1F0A0E]">
+                  <button type="button" onClick={() => setDiscountMode('percent')} className={`px-3 py-2 text-xs font-black ${discountType === 'percent' ? 'bg-[#FF4500] text-white' : 'bg-[#050304] text-zinc-400'}`}>%</button>
+                  <button type="button" onClick={() => setDiscountMode('amount')} className={`px-3 py-2 text-xs font-black ${discountType === 'amount' ? 'bg-[#FF4500] text-white' : 'bg-[#050304] text-zinc-400'}`}>ج</button>
                 </div>
-                <div className="flex flex-wrap gap-1.5 items-center">
-                  <button type="button" onClick={() => setDiscount(0)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discount === 0 ? 'bg-zinc-600 text-white border-zinc-400' : 'bg-[#050304] text-zinc-400 border-[#1F0A0E]'}`}>بدون</button>
-                  <div className="flex rounded-lg overflow-hidden border border-[#1F0A0E]">
-                    <button type="button" onClick={() => setDiscountMode('percent')} className={`px-3 py-2 text-xs font-black ${discountType === 'percent' ? 'bg-[#FF4500] text-white' : 'bg-[#050304] text-zinc-400'}`}>%</button>
-                    <button type="button" onClick={() => setDiscountMode('amount')} className={`px-3 py-2 text-xs font-black ${discountType === 'amount' ? 'bg-[#FF4500] text-white' : 'bg-[#050304] text-zinc-400'}`}>ج</button>
+                {discountType === 'percent' && presets.map(p => (
+                  <button key={p} type="button" onClick={() => setDiscount(p)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discount === p ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-[#FFB800] border-[#1F0A0E] hover:border-[#FF4500]'}`}>{p}%</button>
+                ))}
+                <input value={discount || ''} onChange={(e) => setCustomDiscount(e.target.value)} placeholder={discountType === 'amount' ? 'ج' : '%'} className="w-16 bg-[#050304] border border-[#1F0A0E] rounded-lg px-2 py-2 text-white text-xs text-center" dir="ltr" />
+              </div>
+              {discount > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5" dir="ltr">
+                    {DISCOUNT_REASON_PRESETS.map(r => (
+                      <button key={r} type="button" onClick={() => setDiscountReason(discountReason === r ? '' : r)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discountReason === r ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-[#FFB800] border-[#1F0A0E] hover:border-[#FF4500]'}`}>{r}</button>
+                    ))}
                   </div>
-                  {discountType === 'percent' && presets.map(p => (
-                    <button key={p} type="button" onClick={() => setDiscount(p)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discount === p ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-[#FFB800] border-[#1F0A0E] hover:border-[#FF4500]'}`}>{p}%</button>
-                  ))}
-                  <input value={discount || ''} onChange={(e) => setCustomDiscount(e.target.value)} placeholder={discountType === 'amount' ? 'ج' : '%'} className="w-16 bg-[#050304] border border-[#1F0A0E] rounded-lg px-2 py-2 text-white text-xs text-center" dir="ltr" />
+                  <input value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="سبب الخصم (إلزامي)" className={inp} />
                 </div>
-                {discount > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-[11px] text-zinc-500">ده خصم منفصل عن خصم الموقع، وبيظهر في تقرير تقفيل الوردية.</p>
-                    <div className="flex flex-wrap gap-1.5" dir="ltr">
-                      {DISCOUNT_REASON_PRESETS.map(r => (
-                        <button key={r} type="button" onClick={() => setDiscountReason(discountReason === r ? '' : r)} className={`px-3 py-2 rounded-lg text-xs font-black border ${discountReason === r ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-[#FFB800] border-[#1F0A0E] hover:border-[#FF4500]'}`}>{r}</button>
-                      ))}
-                    </div>
-                    <input value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="سبب الخصم (إجباري)" className={inp} />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* كود خصم */}
-            <div className="flex gap-2 items-start">
-              <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">كود خصم</span>
-              <div className="flex-1 min-w-0 space-y-1">
-                <div className="flex gap-2">
-                  <input value={promoCodeInput} onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())} placeholder="اكتب الكود" className={inp} dir="ltr" disabled={!!appliedPromo} />
-                  {appliedPromo ? (
-                    <button type="button" onClick={clearPromoCode} className="bg-zinc-700 text-white px-3 rounded-xl text-xs font-bold shrink-0">إلغاء الكود</button>
-                  ) : (
-                    <button type="button" onClick={applyPromoCode} className="bg-zinc-700 text-white px-3 rounded-xl text-xs font-bold shrink-0">تطبيق الكود</button>
-                  )}
-                </div>
-                {promoMsg && <p className="text-[11px] mt-1 font-bold text-amber-400">{promoMsg}</p>}
-              </div>
-            </div>
-
-            {/* اسم الشخص — حقل واحد بس (من غير رقم تليفون مكرر؛ التليفون بتاع الأوردر هو اللي بيتبعت) */}
-            {!editOrder && (
-              <div className="flex gap-2 items-start">
-                <span className="text-xs text-zinc-400 font-bold shrink-0 w-16 pt-2.5">اسم الشخص</span>
-                <div className="flex-1 min-w-0">
-                  <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="اسم الشخص (اختياري)" className={inp} />
-                </div>
-              </div>
-            )}
-
-            {/* كومنت */}
-            <div>
-              <button type="button" onClick={() => setShowNote(s => !s)} className={`w-full py-2.5 rounded-xl text-xs font-black border transition ${orderNote.trim() ? 'bg-[#FFB800] text-black border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>💬 كومنت على الأوردر {orderNote.trim() ? '(مكتوب)' : ''}</button>
-              {showNote && (
-                <textarea rows="2" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} placeholder="مثال: من غير طماطم، سوس زيادة..." className={inp + ' mt-2'} />
               )}
             </div>
 
-            {/* المجموع + التأكيد — ثابتة تحت الكارت زي نص كفتة، باينة من غير سكرول */}
+            {/* ملاحظة على الطلب */}
+            <div>
+              <button type="button" onClick={() => setShowNote(s => !s)} className={`w-full py-2.5 rounded-xl text-xs font-black border transition ${orderNote.trim() ? 'bg-[#FFB800] text-black border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>💬 ملاحظة على الطلب {orderNote.trim() ? '(مكتوبة)' : ''}</button>
+              {showNote && (
+                <textarea rows="2" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} placeholder="مثال: دون طماطم، صوص إضافي..." className={inp + ' mt-2'} />
+              )}
+            </div>
+
+            {/* المجموع + التأكيد — ثابتة أسفل اللوحة، ظاهرة دون تمرير */}
             <div className="sticky bottom-0 -mx-3 -mb-3 px-3 pt-3 pb-3 bg-[#100609] rounded-b-2xl border-t border-dashed border-[#1F0A0E]">
               <div className="flex items-center justify-between text-xs text-zinc-400 gap-2">
-                <span>المجموع {itemsTotal} ج</span>
+                <span>المجموع {itemsTotal} جنيه</span>
                 {effDiscountAmount > 0 && <span className="text-green-400 font-bold">{discountType === 'amount' ? `خصم: - ${discountAmount} ج` : `خصم ${discount}%: - ${discountAmount} ج`}</span>}
-                {fee > 0 && <span>توصيل {fee} ج</span>}
+                {fee > 0 && <span>رسوم التوصيل {fee} جنيه</span>}
               </div>
               <div className="flex items-center gap-3 mt-2">
                 <div className="text-[#FFB800] text-3xl font-black whitespace-nowrap">{total} ج</div>
-                <button type="button" onClick={submit} disabled={busy || cart.length === 0} className={`flex-1 py-3.5 rounded-2xl font-black text-base transition ${busy || cart.length === 0 ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 text-white shadow-lg'}`}>{busy ? '...جاري الحفظ' : (editOrder ? '💾 حفظ التعديل' : '✅ تأكيد وإرسال للمطبخ')}</button>
+                <button type="button" onClick={submit} disabled={busy || cart.length === 0} className={`flex-1 py-3.5 rounded-2xl font-black text-base transition ${busy || cart.length === 0 ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 text-white shadow-lg'}`}>{busy ? '...جارٍ الحفظ' : (editOrder ? '💾 حفظ التعديل' : '✅ تأكيد وإرسال إلى المطبخ')}</button>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+
+      {/* نافذة بيانات العميل (زر +) — الحفظ لا يمنع البيانات الناقصة، الإلزام قبل إتمام الطلب */}
+      {showCustModal && (
+        <div className="fixed inset-0 z-[110] bg-black/75 flex items-start justify-center p-4 pt-[8vh]" onClick={() => setShowCustModal(false)}>
+          <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div>
+              <h3 className="text-lg font-black text-[#FFB800]">{custModalTitles[orderType][0]}</h3>
+              <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">{custModalTitles[orderType][1]}</p>
+            </div>
+            {orderType === 'pickup' && (
+              <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم (اختياري)</p>
+                  <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل" autoComplete="name" className={inp} /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رقم الهاتف (اختياري — للإعلانات)</p>
+                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
+              </>
+            )}
+            {orderType === 'delivery' && (
+              <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم الهاتف أولًا <span className="text-red-400">*</span></p>
+                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
+                {phoneHint && (
+                  <div className="flex items-center gap-2 bg-green-500/15 border border-green-500/50 rounded-xl px-3 py-2">
+                    <p className="text-[11px] text-green-400 font-bold">✅ عميل سابق{phoneHint.orders ? ` (${phoneHint.orders} طلبات)` : ''} — مُلئت بياناته تلقائيًا</p>
+                    <button type="button" onClick={resetCustomerPin} className="text-[11px] font-bold text-amber-400 underline shrink-0">مسح الرقم السري</button>
+                  </div>
+                )}
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
+                  <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان بالتفصيل <span className="text-red-400">*</span></p>
+                  <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل *" className={inp} /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">🗺️ رابط الموقع على الخريطة (اختياري)</p>
+                  <input value={locUrl} onChange={(e) => setLocUrl(e.target.value)} placeholder="الصق رابط خرائط جوجل" className={inp} dir="ltr" /></div>
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-400 font-black">رسوم التوصيل</p>
+                  {editOrder ? <p className="text-[11px] text-zinc-400 font-bold">رسوم التوصيل الحالية: {fee} جنيه — لا تُعدَّل من هنا</p> : (
+                    <>
+                      <div className="grid grid-cols-3 gap-2">
+                        {zones.map(z => (
+                          <button key={z._id} type="button" onClick={() => setZoneId(z._id)} className={`py-2.5 rounded-xl text-xs font-black border transition ${zoneId === z._id ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{z.name}<br />{z.fee} ج</button>
+                        ))}
+                        <button type="button" onClick={() => setZoneId('')} className={`py-2.5 rounded-xl text-xs font-black border transition ${!zone ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>يدوي</button>
+                      </div>
+                      {!zone && (
+                        <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم التوصيل (ج)</p>
+                          <input value={manualFee} onChange={(e) => setManualFee(e.target.value.replace(/\D/g, ''))} placeholder="أدخل الرسوم" className={inp} dir="ltr" /></div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+            {orderType === 'talabat' && (
+              <>
+                <div className="space-y-2">
+                  <p className="text-xs text-zinc-400 font-black">طريقة التوصيل</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => pickTalabatDelivery('talabat')} className={`py-3 rounded-xl text-sm font-black border transition ${talabatDelivery === 'talabat' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل طلبات</button>
+                    <button type="button" onClick={() => pickTalabatDelivery('own')} className={`py-3 rounded-xl text-sm font-black border transition ${talabatDelivery === 'own' ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🚗 توصيل المطعم</button>
+                  </div>
+                </div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم هاتف العميل <span className="text-red-400">*</span></p>
+                  <input value={custPhone} onChange={(e) => setCustPhone(normalizeEgPhoneInput(e.target.value))} placeholder="01xxxxxxxxx" autoComplete="tel" className={inp} dir="ltr" /></div>
+                {talabatDelivery === 'own' && (
+                  <>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
+                      <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="الاسم" autoComplete="name" className={inp} /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان <span className="text-red-400">*</span></p>
+                      <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل" className={inp} /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">أجرة السائق (جنيه) <span className="text-red-400">*</span></p>
+                      <input disabled={!!editOrder} value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="60" className={inp} dir="ltr" inputMode="decimal" /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم الخدمة في الإيصال (ج)</p>
+                      <input disabled={!!editOrder} value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم التوصيل في الإيصال (ج)</p>
+                      <input disabled={!!editOrder} value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الخصم في الإيصال (ج)</p>
+                      <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
+                    {editOrder && <p className="text-[11px] text-zinc-400 font-bold">أجرة السائق ورسوم الإيصال لا تُعدَّل من هنا</p>}
+                    <p className="text-[12px] text-orange-300 font-black bg-orange-500/10 border border-orange-500/40 rounded-xl px-3 py-2">🧾 إجمالي الإيصال: {total} جنيه (الأصناف {itemsTotal} − الخصم {discountAmount} + رسوم الخدمة {Number(talabatServiceFee) || 0} + رسوم التوصيل {Number(talabatDeliveryFee) || 0})</p>
+                  </>
+                )}
+              </>
+            )}
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={() => setShowCustModal(false)} className="flex-1 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white font-black">حفظ ✓</button>
+              <button type="button" onClick={() => setShowCustModal(false)} className="px-6 py-3 rounded-xl bg-zinc-700 text-white font-black">إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* اختيارات الصنف */}
       {modal && (

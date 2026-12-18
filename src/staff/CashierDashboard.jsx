@@ -1,7 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, money, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
+import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayKeyOf, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, sumOrders, typeLabel } from '../shared';
+
+// بيانات العميل الإلزامية قبل إتمام الطلب (المطبخ أولًا: يُحضَّر الطلب ولو نقصت، ولا يُتمّ قبل استكمالها)
+const missingCustomerData = (ord) => {
+  if (!ord || ord.status === 'completed' || ord.status === 'cancelled') return [];
+  const blank = (v) => !v || String(v).trim() === '' || String(v).trim() === '-';
+  const m = [];
+  if (ord.orderType === 'delivery' || (ord.orderType === 'talabat' && ord.talabatDelivery === 'own')) {
+    if (blank(ord.customerName) || String(ord.customerName).trim() === 'طلبات') m.push('الاسم');
+    if (blank(ord.customerPhone)) m.push('رقم الهاتف');
+    if (blank(ord.customerAddress)) m.push('العنوان');
+  } else if (ord.orderType === 'talabat') {
+    if (blank(ord.customerPhone)) m.push('رقم الهاتف');
+  }
+  return m;
+};
 import { QrSvg, SplitEditor, StaffLogin } from './shared';
 import { PosScreen } from './PosScreen';
 import { ShiftPanel } from './ShiftPanel';
@@ -573,6 +588,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelPin, setCancelPin] = useState('');
   const [payModal, setPayModal] = useState(null);
+  const [custModal, setCustModal] = useState(null); // { ord, name, phone, address, area, location }
+  const [custBusy, setCustBusy] = useState(false);
+  const [custToast, setCustToast] = useState('');
   const [paySplitRows, setPaySplitRows] = useState(null);
 
   const [staff, setStaff] = useState([]);
@@ -917,6 +935,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     return ok;
   };
   const finishOrder = (ord) => {
+    const miss = missingCustomerData(ord);
+    if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
     if (ord.orderType === 'delivery' || !ord.paymentMethod) {
       setDriverName('');
       setCompletionPay(ord.paymentMethod || '');
@@ -958,6 +978,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     }
   };
   const receiveDriverCash = async (ord) => {
+    const miss = missingCustomerData(ord);
+    if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
     const due = Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0));
     if (!window.confirm(`تأكيد: استلمت ${due} ج من السواق ${ord.driverName || ''}؟`)) return;
     await doFinish(ord);
@@ -1021,6 +1043,40 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     } catch (err) { if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر'); }
     finally { payBusyRef.current = false; setPayBusy(false); }
   };
+
+  // استكمال بيانات العميل لطلب نشط ناقص البيانات
+  const openCustModal = (ord) => setCustModal({
+    ord,
+    name: ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : '',
+    phone: ord.customerPhone && ord.customerPhone !== '-' ? ord.customerPhone : '',
+    address: ord.customerAddress && ord.customerAddress !== '-' ? ord.customerAddress : '',
+    area: ord.area || ord.zoneName || '',
+    location: ord.locationUrl || ''
+  });
+  const saveCustModal = async () => {
+    if (!custModal || custBusy) return;
+    const ord = custModal.ord;
+    const draft = { ...ord, customerName: custModal.name.trim(), customerPhone: normalizePhoneDigits(custModal.phone), customerAddress: custModal.address.trim() };
+    const miss = missingCustomerData(draft);
+    if (miss.length) { setCustToast(`⚠️ ما زالت بيانات ناقصة: ${miss.join('، ')}`); return; }
+    if (custModal.phone.trim() && !isEgMobile(normalizePhoneDigits(custModal.phone))) { setCustToast('⚠️ رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01)'); return; }
+    setCustBusy(true);
+    try {
+      const res = await authFetch(`/api/orders/${ord._id || ord.orderId}/customer`, { method: 'PUT', body: JSON.stringify({ customerName: custModal.name.trim() || ord.customerName || '', customerPhone: normalizePhoneDigits(custModal.phone), customerAddress: custModal.address.trim() || ord.customerAddress || '', area: custModal.area || undefined, location: custModal.location.trim() || undefined }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setCustToast(`⚠️ ${d.error || 'تعذّر حفظ البيانات'}`); return; }
+      if (d.order) setOrders((list) => list.map((o) => (String(o._id || o.orderId) === String(d.order._id || d.order.orderId) ? d.order : o)));
+      setCustModal(null);
+      setCustToast('✓ اكتملت البيانات، ويمكن الآن إتمام الطلب');
+      fetchOrders();
+    } catch (err) { if (err.message !== 'unauthorized') setCustToast('⚠️ تعذّر الاتصال بالسيرفر، حاول مرة أخرى'); }
+    finally { setCustBusy(false); }
+  };
+  useEffect(() => {
+    if (!custToast) return;
+    const t = setTimeout(() => setCustToast(''), 3500);
+    return () => clearTimeout(t);
+  }, [custToast]);
 
   // أوردر اتعمل من شاشة الـPOS: نطبع المطبخ على طول ونعلّمه متطبوع عشان الاستعلام ما يطبعوش تاني
   const handlePosCreated = (ord) => {
@@ -1125,7 +1181,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   const shiftOpen = shiftData ? !!shiftData.shift : null;
 
-  const renderOrderCard = (ord) => (
+  const renderOrderCard = (ord) => {
+    const missingData = missingCustomerData(ord);
+    return (
     <div key={ord._id || ord.orderId} className={`bg-[#100609] border rounded-2xl p-5 shadow-xl flex flex-col justify-between ${ord.status === 'cancelled' && ord.cancelledAfterPrint ? 'border-red-500 border-2 bg-red-950/30' : ord.status === 'cancelled' ? 'border-zinc-700 opacity-70' : ord.status === 'completed' ? 'border-[#1F0A0E]' : ['accepted', 'preparing', 'ready'].includes(ord.status) ? 'border-yellow-500/60' : 'border-red-500 animate-pulse'}`}>
       <div>
         <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
@@ -1133,11 +1191,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${ord.status === 'cancelled' ? 'bg-zinc-700 text-zinc-300' : ord.status === 'completed' ? 'bg-green-500/20 text-green-400' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? 'bg-orange-500/30 text-orange-300' : ord.status === 'preparing' ? 'bg-yellow-500/20 text-yellow-400' : ord.status === 'ready' ? 'bg-green-500/20 text-green-400' : ord.status === 'accepted' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-red-500/20 text-red-400'}`}>
             {ord.status === 'cancelled' && ord.cancelledAfterPrint ? '⚠️ ملغي بعد الطباعة' : ord.status === 'cancelled' ? 'ملغي ✖' : ord.status === 'completed' ? 'مكتمل ✅' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? '🛵 مع السواق — مستني النقدية' : ord.status === 'preparing' ? 'قيد التحضير 👨‍🍳' : ord.status === 'ready' ? '📦 جاهز للاستلام' : ord.status === 'accepted' ? 'تم القبول ✅' : 'جديد 🔔'}
           </span>
+          {missingData.length > 0 && <span className="text-xs px-2.5 py-1 rounded-full font-black bg-red-500/20 text-red-400">⚠️ بيانات ناقصة</span>}
         </div>
 
         <div className="text-sm space-y-1 mb-4 text-zinc-300">
-          {ord.orderType !== 'talabat' && ord.customerName && ord.customerName !== '-' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
-          {ord.orderType !== 'talabat' && ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
+          {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
+          {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
+          {ord.orderType === 'talabat' && ord.talabatDelivery === 'own' && ord.customerAddress && <p>📍 <span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
           <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.area || ord.zoneName || 'الشروق'})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
           {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
           {ord.source !== 'pos' && <p>🔗 <span className="text-zinc-300 text-xs">المصدر: {ord.attribution?.source || '—'}</span></p>}
@@ -1192,6 +1252,12 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           <OrderEtaControl key={`${ord.orderId}:${ord.etaMinutes || ''}:${ord.etaSetAt || ''}`} ord={ord} zones={etaZones} activeCount={activeOrders.length} authFetch={authFetch} onSaved={fetchOrders} />
         )}
 
+        {missingData.length > 0 && (
+          <div className="space-y-2 mb-3">
+            <p className="bg-red-500/10 border border-red-500/40 text-red-400 rounded-xl px-3 py-2 text-xs font-black">لا يمكن إتمام الطلب قبل استكمال: {missingData.join('، ')}</p>
+            <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition">استكمال البيانات</button>
+          </div>
+        )}
         <div className="flex gap-2 flex-wrap">
           {ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' && ord.status !== 'cancelled' && (
             <button onClick={async () => {
@@ -1213,16 +1279,16 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             <button disabled={actingKey === `${ord._id || ord.orderId}::preparing`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'preparing')} className="flex-1 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">👨‍🍳 ابدأ التحضير</button>
           )}
           {(ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveDriverCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
+            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveDriverCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
           )}
           {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType === 'delivery' && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز وتم التسليم</button>
+            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز وتم التسليم</button>
           )}
           {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType !== 'delivery' && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز وتم الاستلام</button>
+            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز وتم الاستلام</button>
           )}
           {ord.status === 'ready' && (
-            <button disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">{ord.orderType === 'delivery' ? '🛵 جاهز للتوصيل' : '🏁 تم التسليم'}</button>
+            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">{ord.orderType === 'delivery' ? '🛵 جاهز للتوصيل' : '🏁 تم التسليم'}</button>
           )}
           {ord.status === 'cancelled' && <span className="flex-1 text-center text-zinc-400 text-xs font-bold py-2">الأوردر ملغي</span>}
           {ord.status === 'completed' && <span className="flex-1 text-center text-green-400 text-xs font-bold py-2">تم تسليم الأوردر</span>}
@@ -1239,7 +1305,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         </div>
       </div>
     </div>
-  );
+    );
+  };
 
   if (!token) {
     return <StaffLogin title="🔒 دخول شاشة الكاشير" onBeforeSubmit={unlockAudio} onLogin={handleLoggedIn} />;
@@ -1497,6 +1564,48 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
               </div>
             )}
             <button type="button" onClick={() => { setPayModal(null); setPaySplitRows(null); }} className="w-full py-2.5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+          </div>
+        </div>
+      )}
+
+      {custToast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[140] bg-green-600 text-white font-black px-6 py-3 rounded-2xl shadow-2xl text-sm max-w-[92vw] text-center">{custToast}</div>}
+
+      {custModal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-start justify-center p-4 pt-[8vh]" onClick={() => setCustModal(null)}>
+          <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div>
+              <h3 className="text-lg font-black text-[#FFB800]">استكمال بيانات العميل — طلب #{custModal.ord.shiftReceiptNo || custModal.ord.orderId}</h3>
+              <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">أدخل البيانات الإلزامية، وبعد الحفظ يمكن إتمام الطلب.</p>
+            </div>
+            {custModal.ord.orderType === 'talabat' && (
+              <p className="text-xs font-black text-zinc-300">{custModal.ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم' : '🛵 توصيل طلبات'}</p>
+            )}
+            <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 {custModal.ord.orderType === 'talabat' ? 'رقم هاتف العميل' : 'رقم الهاتف أولًا'} <span className="text-red-400">*</span></p>
+              <input autoFocus value={custModal.phone} onChange={(e) => setCustModal({ ...custModal, phone: normalizeEgPhoneInput(e.target.value) })} placeholder="01xxxxxxxxx" autoComplete="tel" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
+            {(custModal.ord.orderType === 'delivery' || (custModal.ord.orderType === 'talabat' && custModal.ord.talabatDelivery === 'own')) && (
+              <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
+                  <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} <span className="text-red-400">*</span></p>
+                  <input value={custModal.address} onChange={(e) => setCustModal({ ...custModal, address: e.target.value })} placeholder="العنوان بالتفصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
+              </>
+            )}
+            {custModal.ord.orderType === 'delivery' && (
+              <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">المنطقة</p>
+                  <select value={custModal.area} onChange={(e) => setCustModal({ ...custModal, area: e.target.value })} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">
+                    <option value="">اختر المنطقة</option>
+                    {etaZones.map(z => <option key={z._id} value={z.name}>{z.name} ({z.fee} ج)</option>)}
+                    {custModal.area && !etaZones.some(z => z.name === custModal.area) && <option value={custModal.area}>{custModal.area}</option>}
+                  </select></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">🗺️ رابط الموقع على الخريطة (اختياري)</p>
+                  <input value={custModal.location} onChange={(e) => setCustModal({ ...custModal, location: e.target.value })} placeholder="الصق رابط خرائط جوجل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
+              </>
+            )}
+            <div className="flex gap-2 pt-2">
+              <button type="button" disabled={custBusy} onClick={saveCustModal} className="flex-1 py-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black">حفظ ✓</button>
+              <button type="button" onClick={() => setCustModal(null)} className="px-6 py-3 rounded-xl bg-zinc-700 text-white font-black">إلغاء</button>
+            </div>
           </div>
         </div>
       )}
