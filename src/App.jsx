@@ -919,6 +919,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   const [liveActiveOrders, setLiveActiveOrders] = useState(null);
   const [allItems, setAllItems] = useState([]);
   const [placedOrderId, setPlacedOrderId] = useState(null);
+  const [placedOrder, setPlacedOrder] = useState(null); // {id,total,receiptNo}
   const [phoneInfo, setPhoneInfo] = useState(null);
   const [loc, setLoc] = useState(null);
   const [locBusy, setLocBusy] = useState(false);
@@ -1114,19 +1115,23 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
   const removeGroup = (g) => setCart(cart.filter(i => !g.ids.includes(i.cartId)));
 
   const sendOrderToWhatsApp = async () => {
-    if (cart.length === 0) return alert("السلة فارغة!");
-    if (!customerName.trim()) return alert("من فضلك اكتب اسمك الكامل.");
-    if (!isEgMobile(customerPhone) || isFakeEgPhone(customerPhone)) return alert("من فضلك اكتب رقم تليفون صحيح مكون من 11 رقم.");
-    if (orderType === 'delivery' && !area.trim()) return alert("من فضلك اختار المنطقة.");
-    if (orderType === 'delivery' && (area === 'مدينتي' || area === 'وصال') && !customerAddress.trim()) return alert("من فضلك اكتب عنوان الاستلام بالتفصيل.");
+    // نفتح تاب الواتساب من دلوقتي (مع ضغطة العميل) عشان المتصفح ما يمنعهاش،
+    // ونوجّهها لرسالة الأوردر بعد الحفظ. تاب الموقع تفضل على شاشة التأكيد.
+    let waWindow = null;
+    try { waWindow = window.open('', '_blank'); } catch (e) {}
+    const closeWa = () => { try { if (waWindow && !waWindow.closed) waWindow.close(); } catch (e) {} };
+    if (cart.length === 0) { closeWa(); return alert("السلة فارغة!"); }
+    if (!customerName.trim()) { closeWa(); return alert("من فضلك اكتب اسمك الكامل."); }
+    if (!isEgMobile(customerPhone) || isFakeEgPhone(customerPhone)) { closeWa(); return alert("من فضلك اكتب رقم تليفون صحيح مكون من 11 رقم."); }
+    if (orderType === 'delivery' && !area.trim()) { closeWa(); return alert("من فضلك اختار المنطقة."); }
+    if (orderType === 'delivery' && (area === 'مدينتي' || area === 'وصال') && !customerAddress.trim()) { closeWa(); return alert("من فضلك اكتب عنوان الاستلام بالتفصيل."); }
 
-    const waWindow = window.open('', '_blank');
 
     // لو الموقع اتقفل (يدوي أو حسب المواعيد) نوقف الطلب قبل ما يتبعت
     try {
       const sr = await fetch(`${API_BASE}/api/store-status`, { cache: 'no-store' });
       const st = await sr.json();
-      if (st && st.isOpen === false) { if (waWindow) waWindow.close(); return alert(st.message); }
+      if (st && st.isOpen === false) { closeWa(); return alert(st.message); }
     } catch (err) {}
 
     try {
@@ -1136,8 +1141,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
         const offIds = fresh.filter(i => i.available === false).map(i => String(i._id));
         const bad = cart.filter(c => offIds.includes(String(c._id)));
         if (bad.length > 0) {
-          if (waWindow) waWindow.close();
-          return alert('للأسف الأصناف دي خلصت حالياً: ' + [...new Set(bad.map(b => itemNameAr(b, lang)))].join('، ') + '\nشيلها من السلة وكمّل الطلب.');
+          { closeWa(); return alert('للأسف الأصناف دي خلصت حالياً: ' + [...new Set(bad.map(b => itemNameAr(b, lang)))].join('، ') + '\nشيلها من السلة وكمّل الطلب.'); }
         }
       }
     } catch (err) {}
@@ -1172,8 +1176,7 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
       });
       const responseData = await response.json().catch(() => ({}));
       if (!response.ok) {
-        if (waWindow) waWindow.close();
-        return alert(responseData.error || 'ماقدرناش نسجل الأوردر. راجع المنيو وحاول تاني.');
+        { closeWa(); return alert(responseData.error || 'ماقدرناش نسجل الأوردر. راجع المنيو وحاول تاني.'); }
       }
       savedOrder = responseData.order;
       if (responseData.customerToken) {
@@ -1181,13 +1184,11 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
         setPinSavedMsg(true);
       }
       if (!savedOrder || !Array.isArray(savedOrder.items)) {
-        if (waWindow) waWindow.close();
-        return alert('السيرفر ما رجعش تفاصيل الأوردر المعتمدة. حاول تاني.');
+        { closeWa(); return alert('السيرفر ما رجعش تفاصيل الأوردر المعتمدة. حاول تاني.'); }
       }
     } catch (err) {
       console.error('Network error while saving order:', err);
-      if (waWindow) waWindow.close();
-      return alert('تعذر الاتصال بالسيرفر، والأوردر ما اتسجلش. اتأكد من النت وحاول تاني.');
+      { closeWa(); return alert('تعذر الاتصال بالسيرفر، والأوردر ما اتسجلش. اتأكد من النت وحاول تاني.'); }
     }
 
     const savedOrderId = savedOrder.orderId || orderId;
@@ -1219,8 +1220,13 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     trackPurchaseOnce(savedOrder);
 
     const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-    if (waWindow) waWindow.location.href = whatsappUrl;
-    else window.location.href = whatsappUrl;
+    // الواتساب بيفتح أوتوماتيك في تاب جديدة زيادة تأكيد، وتاب الموقع تفضل
+    // على شاشة التأكيد. لو المتصفح منع النافذة، الشاشة شغالة عادي.
+    try {
+      if (waWindow && !waWindow.closed) waWindow.location.href = whatsappUrl;
+      else window.open(whatsappUrl, '_blank');
+    } catch (e) {}
+    setPlacedOrder({ id: savedOrderId, total: savedGrandTotal, receiptNo: savedOrder.shiftReceiptNo || null });
 
     setCart([]);
     try { localStorage.removeItem(CART_STORAGE_KEY); } catch (e) {}
@@ -1234,12 +1240,17 @@ const CartPage = ({ cart, setCart, lang, storeStatus }) => {
     return (
       <section className="px-6 py-12 max-w-4xl mx-auto min-h-[60vh] bg-[var(--bb-bg)] text-[var(--bb-text)] flex flex-col items-center justify-center">
         <div className="anim-sheet-in bg-[var(--bb-surface)] border border-[#25D366] rounded-[2.5rem] p-12 text-center shadow-[0_0_35px_rgba(37,211,102,0.2)] w-full">
-          <div className="text-7xl mb-4">✅</div><h2 className="text-3xl font-black text-[#25D366] mb-4">تم إرسال طلبك بنجاح!</h2>
-          <div className="bg-[var(--bb-bg)] border-2 border-[var(--bb-accent)] text-[var(--bb-accent)] text-4xl font-black py-4 px-8 rounded-2xl inline-block mb-8">{placedOrderId}</div>
-          <p className="text-sm text-[var(--bb-muted)] mb-4">تم تحويلك للواتساب لإرسال الطلب للمطعم.</p>
+          <div className="text-7xl mb-4">✅</div><h2 className="text-3xl sm:text-4xl font-black text-[#25D366] mb-4">تم استلام طلبك في المطعم</h2>
+          <p className="text-lg font-bold mb-6">طلبك وصل المطعم واتسجل عندنا خلاص ✅ فتحنا لك واتساب كمان زيادة تأكيد. تقدر تتتبع حالة الأوردر من الموقع هنا وتشوف بنفسك لما المطعم يوافق عليه ويبدأ يجهزه، والمطعم هيتصل بيك للتأكيد.</p>
+          <div className="bg-[var(--bb-bg)] border-2 border-[var(--bb-accent)] text-[var(--bb-accent)] text-4xl font-black py-4 px-8 rounded-2xl inline-block mb-4">#{placedOrder?.receiptNo || placedOrderId}</div>
+          {placedOrder?.receiptNo ? <p className="text-xs text-[var(--bb-muted)] mb-4">رقم النظام: {placedOrderId}</p> : null}
+          {placedOrder ? <p className="text-2xl font-black mb-8">الإجمالي: {placedOrder.total} جنيه</p> : null}
+          <div className="flex flex-col sm:flex-row gap-3 justify-center mb-6">
+            <Link to={`/track/${placedOrderId}`} className="bg-[var(--bb-accent)] text-black px-8 py-4 rounded-2xl font-black transition active:scale-[0.98]">📍 تتبع حالة الأوردر</Link>
+          </div>
           {pinSavedMsg && <p className="text-sm text-green-400 font-bold mb-4">✅ بياناتك وطلباتك اتحفظت — المرة الجاية ادخل من صفحة «طلباتي» برقمك والرقم السري وهتلاقي كل حاجة جاهزة.</p>}
           {pinSavedMsg && <Link to="/my-orders" className="inline-block text-[var(--bb-accent)] underline hover:text-[var(--bb-text)] text-sm font-bold mb-8">📋 روح لصفحة طلباتي</Link>}
-          <button onClick={() => setPlacedOrderId(null)} className="text-white bg-[#FF4500] px-8 py-4 rounded-2xl font-bold transition active:scale-[0.98]">رجوع للسلة</button>
+          <button onClick={() => { setPlacedOrderId(null); setPlacedOrder(null); }} className="text-white bg-[#FF4500] px-8 py-4 rounded-2xl font-bold transition active:scale-[0.98]">رجوع للسلة</button>
         </div>
       </section>
     );
