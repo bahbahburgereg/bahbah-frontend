@@ -175,13 +175,18 @@ export const useOfflineSync = (authFetch, shift, onUploaded) => {
   // النت شغال فعلاً؟ navigator.onLine لوحده مش كفاية — لازم السيرفر يرد
   const checkOnline = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) { setOnline(false); return false; }
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 4000);
-      const r = await fetch(`${API_BASE}/api/store-status`, { cache: 'no-store', signal: ctrl.signal });
-      clearTimeout(t);
-      const ok = r.ok; setOnline(ok); return ok;
-    } catch { setOnline(false); return false; }
+    // نبضة خفيفة على /api/health (من غير قاعدة بيانات) وبمهلة 10 ثواني ومحاولتين،
+    // عشان بطء السيرفر لحظة ما يتحسبش أوفلاين والنت شغال.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 10000);
+        const r = await fetch(`${API_BASE}/api/health`, { cache: 'no-store', signal: ctrl.signal });
+        clearTimeout(t);
+        if (r.ok) { setOnline(true); return true; }
+      } catch {}
+    }
+    setOnline(false); return false;
   }, []);
 
   const uploadOne = useCallback(async (queued) => {
