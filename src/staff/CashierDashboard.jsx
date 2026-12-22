@@ -378,8 +378,8 @@ ${RECEIPT_CSS}
       ) : type === 'kitchen' ? (
         <>
           <div className="rc-center rc-big">🍳 أوردر المطبخ{order.editedAt ? ' — ✏️ معدّل' : ''}</div>
-          <div className="rc-kid" dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
-          {order.shiftReceiptNo && <div className="rc-center rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          <div className="rc-kid" dir="ltr">#{order.source === 'pos' && order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
+          {order.source === 'pos' && order.shiftReceiptNo && <div className="rc-center rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row rc-big"><span>{typeLabel(order)}</span><span>{timeText}</span></div>
           <div className="rc-line" />
           {items.map((it, i) => (
@@ -396,8 +396,8 @@ ${RECEIPT_CSS}
         <>
           <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-sub">📞 {RESTAURANT_PHONE}</p></div>
           <div className="rc-line" />
-          <div className="rc-row rc-big"><span>رقم الإيصال</span><span dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</span></div>
-          {order.shiftReceiptNo && <div className="rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          <div className="rc-row rc-big"><span>رقم الإيصال</span><span dir="ltr">#{order.source === 'pos' && order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</span></div>
+          {order.source === 'pos' && order.shiftReceiptNo && <div className="rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row"><span>التاريخ: {dateText}</span><span>الوقت: {timeText}</span></div>
           {cashierName && <div className="rc-row"><span>الكاشير: {cashierName}</span></div>}
           <div className="rc-line" />
@@ -647,6 +647,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   };
 
   const requestPrint = (ord, type = 'customer') => {
+    if (type === 'kitchen' && printQueueRef.current.some(j => j.type === 'kitchen' && (j.order?._id || j.order?.orderId) === (ord?._id || ord?.orderId))) return;
     printQueueRef.current.push({ order: ord, type });
     setPrintTick(t => t + 1);
   };
@@ -1210,9 +1211,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   // أوردر اتعمل من شاشة الـPOS: نطبع المطبخ على طول ونعلّمه متطبوع عشان الاستعلام ما يطبعوش تاني
   const handlePosCreated = (ord) => {
     const printed = loadPrinted();
+    const alreadyPrinted = printed.has(ord._id || ord.orderId);
     printed.add(ord._id || ord.orderId);
     savePrinted();
-    if (autoPrintRef.current) requestPrint(ord, 'kitchen');
+    if (autoPrintRef.current && !alreadyPrinted) requestPrint(ord, 'kitchen');
     fetchOrders();
   };
   // أوردر أوفلاين اترفع للسيرفر: حدّث القايمة والوردية، من غير ما نطبع تاني
@@ -1302,7 +1304,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     <div key={ord._id || ord.orderId} className={`bg-[#100609] border rounded-2xl p-5 shadow-xl flex flex-col justify-between ${ord.status === 'cancelled' && ord.cancelledAfterPrint ? 'border-red-500 border-2 bg-red-950/30' : ord.status === 'cancelled' ? 'border-zinc-700 opacity-70' : ord.status === 'completed' ? 'border-[#1F0A0E]' : ['accepted', 'preparing', 'ready'].includes(ord.status) ? 'border-yellow-500/60' : 'border-red-500 animate-pulse'}`}>
       <div>
         <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
-          <span className="font-black text-[#FFB800] text-lg">#{ord.shiftReceiptNo || ord.orderId}</span>
+          <span className="font-black text-[#FFB800] text-lg">#{ord.orderId}</span>
           <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${ord.status === 'cancelled' ? 'bg-zinc-700 text-zinc-300' : ord.status === 'completed' ? 'bg-green-500/20 text-green-400' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? 'bg-orange-500/30 text-orange-300' : ord.status === 'preparing' ? 'bg-yellow-500/20 text-yellow-400' : ord.status === 'ready' ? 'bg-green-500/20 text-green-400' : ord.status === 'accepted' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-red-500/20 text-red-400'}`}>
             {ord.status === 'cancelled' && ord.cancelledAfterPrint ? '⚠️ ملغي بعد الطباعة' : ord.status === 'cancelled' ? 'ملغي ✖' : ord.status === 'completed' ? 'مكتمل ✅' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? '🛵 مع السواق — مستني النقدية' : ord.status === 'preparing' ? 'قيد التحضير 👨‍🍳' : ord.status === 'ready' ? '📦 جاهز للاستلام' : ord.status === 'accepted' ? 'تم القبول ✅' : 'جديد 🔔'}
           </span>
@@ -1535,7 +1537,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                 return (
                   <div key={key} className={`bg-[#100609] border rounded-2xl overflow-hidden ${cancelled ? 'border-red-900/60' : 'border-[#1F0A0E]'}`}>
                     <button type="button" onClick={() => setArchiveOpen((prev) => ({ ...prev, [key]: !prev[key] }))} className="w-full flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 text-right hover:bg-[#1F0A0E] transition">
-                      <span className={`font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-[#FFB800]'}`}>#{ord.shiftReceiptNo || ord.orderId}</span>
+                      <span className={`font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-[#FFB800]'}`}>#{ord.orderId}</span>
                       <span className="flex-1 min-w-0">
                         <span className="block font-bold text-white text-sm truncate">{typeLabel(ord)}{custName ? ` — ${custName}` : ''}</span>
                         <span className="block text-zinc-400 text-xs truncate">{dayTime(ord.completedAt || ord.cancelledAt || ord.createdAt)}{custPhone ? <> · <span dir="ltr">{custPhone}</span></> : ''}</span>
