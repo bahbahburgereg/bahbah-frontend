@@ -725,8 +725,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         const printId = printJob.order._id || printJob.order.orderId;
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
-      setTimeout(() => setPrintJob(null), 1200);
-    }, 400);
+      setTimeout(() => setPrintJob(null), 300);
+    }, 50);
     return () => clearTimeout(t1);
   }, [printJob]);
 
@@ -813,7 +813,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   const fetchOrders = async () => {
     try {
-      const res = await authFetch('/api/orders');
+      const res = await authFetch('/api/orders?scope=live');
       const data = await res.json();
       if (Array.isArray(data)) { setOrders(data); handleAutoPrint(data); }
     } catch (err) {}
@@ -937,7 +937,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     fetchOrders();
     if (isAdmin) fetchShifts();
     fetch(`${API_BASE}/api/zones`).then((r) => r.json()).then((d) => { if (Array.isArray(d)) setEtaZones(d); }).catch(() => {});
-    const interval = setInterval(fetchOrders, 3000);
+    const interval = setInterval(fetchOrders, 2000);
     return () => clearInterval(interval);
   }, [token]);
 
@@ -992,6 +992,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     if (statusBusyRef.current.has(statusKey)) return false;
     statusBusyRef.current.add(statusKey);
     setActingKey(statusKey);
+    if (newStatus) setOrders((prev) => prev.map((o) => String(o._id || o.orderId) === String(orderId) ? { ...o, status: newStatus, ...extra } : o));
     try {
       try {
         const res = await authFetch(`/api/orders/${orderId}`, { method: 'PUT', body: JSON.stringify(newStatus ? { status: newStatus, ...extra } : extra) });
@@ -1214,7 +1215,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     const alreadyPrinted = printed.has(ord._id || ord.orderId);
     printed.add(ord._id || ord.orderId);
     savePrinted();
-    if (autoPrintRef.current && !alreadyPrinted) requestPrint(ord, 'kitchen');
+    if (autoPrintRef.current && !alreadyPrinted && !ord.printedLocally) requestPrint(ord, 'kitchen');
     fetchOrders();
   };
   // أوردر أوفلاين اترفع للسيرفر: حدّث القايمة والوردية، من غير ما نطبع تاني
@@ -1380,13 +1381,11 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             <button onClick={async () => {
               const confirmed = window.confirm(`هل اتصلت فعلاً بالعميل ${ord.customerPhone} وتأكدت إن الرقم يخصه؟`);
               if (!confirmed) return;
+              setOrders((prev) => prev.map((o) => o.customerPhone === ord.customerPhone ? { ...o, phoneStatus: 'verified' } : o));
               try {
                 const r = await authFetch('/api/customers/verify-by-call', { method: 'POST', body: JSON.stringify({ phone: ord.customerPhone }) });
-                const d = await r.json().catch(() => ({}));
-                if (!r.ok) return alert(d.error || 'تعذر توثيق الرقم');
-                alert('تم توثيق الرقم وحفظ بيانات العميل');
-                fetchOrders();
-              } catch { alert('تعذر الاتصال بالسيرفر'); }
+                if (!r.ok) fetchOrders();
+              } catch { fetchOrders(); }
             }} className="w-full bg-emerald-700 hover:bg-emerald-600 text-white py-2 rounded-xl text-xs font-black">📞 اتصلت بالعميل — توثيق الرقم</button>
           )}
           {ord.status === 'pending' && (

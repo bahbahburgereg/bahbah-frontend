@@ -398,7 +398,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
 
   const submitEdit = async () => {
     if (busy) return;
-    if (!(await offline.checkOnline())) return alert('التعديل محتاج نت — استنى لما النت يرجع وحاول تاني');
+    if (!offline.online) return alert('التعديل محتاج نت — استنى لما النت يرجع وحاول تاني');
     if (cart.length === 0) return alert('يجب أن يبقى في الطلب صنف واحد على الأقل. للإلغاء استخدم زر الإلغاء');
     if (custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01) أو اتركه فارغًا');
     if (!isAdmin && discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
@@ -479,7 +479,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       // لو النت فاصل (حسب نبضة السيرفر مش navigator.onLine بس): سجّل الأوردر
       // أوفلاين في البرنامج المحلي (أو المتصفح لو البرنامج مش شغال) واطبع الإيصال
       // من البيانات المحلية برقم مؤقت OF-xxx — هيترفع لوحده لما النت يرجع.
-      const onlineNow = await offline.checkOnline();
+      const onlineNow = offline.online;
       if (!onlineNow) {
         const phoneDigitsOff = normalizePhoneDigits(custPhone);
         const knownOff = phoneDigitsOff ? findOfflineCustomer(phoneDigitsOff) : null;
@@ -507,16 +507,38 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         setBusy(false);
         return;
       }
-      const res = await authFetch('/api/pos/orders', { method: 'POST', body: JSON.stringify(payload) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        alert(data.error || 'حصل خطأ، الأوردر ما اتسجلش');
-      } else {
-        clientRefRef.current = null;
-        onCreated(data);
-        setToast(`✅ أُرسل الطلب #${data.orderId} إلى المطبخ`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+      // طباعة فورية من الجهاز قبل رد السيرفر (زي فوديكس): الرقم المتوقع هو
+      // آخر رقم في الوردية + 1، والأوردر يترفع وراها في الخلفية.
+      const predictedNo = (Number(shift?.receiptSeq) || 0) + 1;
+      const localOrder = {
+        orderId: payload.clientRef || `local-${Date.now()}`, shiftReceiptNo: predictedNo,
+        source: 'pos', status: 'accepted', orderType, paymentMethod: pay,
+        ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
+        talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount,
+        discountAmount: effDiscountAmount, discountReason: sendDiscountReason, orderNote: orderNote.trim(),
+        customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
+        zoneName: zone ? zone.name : (orderType === 'delivery' ? 'توصيل' : ''), deliveryFee: fee,
+        items: cart.map((l) => ({ itemId: l._id, name: l.name, price: l.unit, quantity: l.qty, modifiers: l.modifiersInfo, notes: l.notes })),
+        itemsTotal, grandTotal: total, createdAt: new Date().toISOString(),
+      };
+      onCreated(localOrder);
+      setToast(`✅ أُرسل الطلب #${predictedNo} إلى المطبخ`);
+      setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+      setBusy(false);
+      try {
+        const res = await authFetch('/api/pos/orders', { method: 'POST', body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.error || 'حصل خطأ، الأوردر ما اتسجلش على السيرفر — الريسيت اتطبع، سجّله تاني');
+        } else {
+          clientRefRef.current = null;
+          onCreated({ ...data, printedLocally: true });
+          if (data.shiftReceiptNo && Number(data.shiftReceiptNo) !== predictedNo) setToast(`⚠️ رقم الأوردر الحقيقي #${data.shiftReceiptNo} مش #${predictedNo} اللي اتطبع`);
+        }
+      } catch (e) {
+        if (e.message !== 'unauthorized') alert('الأوردر اتطبع بس ما وصلش السيرفر، اتأكد من النت وسجّله تاني');
       }
+      return;
     } catch (e) {
       if (e.message === 'unauthorized') alert('انتهت الجلسة، سجّل دخول تاني وحاول تاني — الأوردر مش هيتكرر.');
       else alert('تعذّر الوصول للسيرفر، اتأكد من النت وحاول تاني — لو الأوردر اتسجّل قبل كده مش هيتكرر.');
