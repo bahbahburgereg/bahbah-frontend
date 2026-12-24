@@ -557,6 +557,20 @@ const ChatStaffPanel = ({ authFetch, conversations, refreshConversations }) => {
 export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [session, setSession] = useState(readSession);
   const [orders, setOrders] = useState([]);
+
+  // زر Enter يأكد أي رسالة/نافذة مفتوحة بدل الماوس
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Enter') return;
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (tag === 'textarea') return;
+      const btns = [...document.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.disabled);
+      const ok = btns.find((b) => /^(حسنًا|حسنا|موافق|تأكيد|OK|تمام)$/.test(b.textContent.trim()));
+      if (ok) { e.preventDefault(); ok.click(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [editingOrder, setEditingOrder] = useState(null);
   const [etaZones, setEtaZones] = useState([]); // مناطق التوصيل (لاقتراح وقت تلقائي في خانة وقت التوصيل)
   const [cashierTab, setCashierTab] = useState(initialTab === 'archive' ? 'active' : initialTab); // pos | active | shift | archive | stock | staff | chat
