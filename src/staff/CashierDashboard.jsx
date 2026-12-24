@@ -820,7 +820,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           const pend = pendingStatusRef.current.get(String(o._id || o.orderId));
           return pend ? { ...o, ...pend } : o;
         });
-        setOrders(merged); handleAutoPrint(merged);
+        // ما نعيدش رسم الشاشة كل ثانيتين لو مفيش حاجة اتغيرت — ده كان بيعلّق الدوسات
+        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.etaMinutes || '']));
+        if (sig !== fetchOrders._sig) { fetchOrders._sig = sig; setOrders(merged); }
+        handleAutoPrint(merged);
       }
     } catch (err) {}
   };
