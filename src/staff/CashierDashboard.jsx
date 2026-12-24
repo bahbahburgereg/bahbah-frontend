@@ -830,7 +830,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     const seq = ++archiveSeqRef.current;
     setArchiveLoading(true);
     try {
-      const res = await authFetch('/api/orders/archive?days=7');
+      const res = await authFetch('/api/orders/archive?days=2');
       const d = await res.json().catch(() => null);
       if (seq !== archiveSeqRef.current) return;
       if (res.ok && d && Array.isArray(d.days)) {
