@@ -861,7 +861,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   };
   useEffect(() => {
     if (!token || cashierTab !== 'archive') return;
-    fetchArchiveFirst();
+    if (archiveDays.length === 0) fetchArchiveFirst(); // اتحمّل مرة، ما نعيدش التحميل كل ما نفتح التبويب
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, cashierTab]);
   useEffect(() => {
