@@ -264,7 +264,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   // توصيل طلبات: الإجمالي هو سعر الأصناف بس — رسوم وخصم إيصال طلبات بتاعة طلبات ومبتدخلش جيبه
   const talabatIsRider = orderType === 'talabat' && talabatDelivery === 'talabat';
   const talabatIsOwn = orderType === 'talabat' && talabatDelivery === 'own';
-  const effDiscountAmount = talabatIsRider ? 0 : discountAmount;
+  const effDiscountAmount = discountAmount; // خصم طلبات/الدليفري يتطبق فورًا عند الإنشاء
   const total = itemsTotal - effDiscountAmount + fee + (talabatIsOwn ? (Number(talabatServiceFee) || 0) + (Number(talabatDeliveryFee) || 0) : 0);
 
   const chooseType = (t) => {
@@ -281,9 +281,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       setTalabatServiceFee('');
       setTalabatDeliveryFee('');
       setTalabatDriverFee('60');
-      setDiscount(0);
-      setDiscountType('percent');
-      setDiscountReason('');
     }
   };
 
@@ -451,16 +448,16 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     // المطبخ أولًا: يُرسل الطلب ولو نقص الاسم/الهاتف/العنوان، وتُستكمل البيانات قبل إتمامه.
     // لكن إن كُتب رقم هاتف وجب أن يكون صحيحًا.
     if (custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01) أو اتركه فارغًا');
-    if (!(orderType === 'talabat' && talabatDelivery === 'talabat') && discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
+    if (discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
     if (pay === 'split') { const se = splitError(splitRows, total); if (se) return alert(se); }
     setBusy(true);
     try {
       // توصيل طلبات: الإجمالي هو سعر الأصناف بس — رسوم وخصم الإيصال مبيتبعتوش
       const tRider = orderType === 'talabat' && talabatDelivery === 'talabat';
       const tOwn = orderType === 'talabat' && talabatDelivery === 'own';
-      const sendDiscountType = tRider ? 'percent' : discountType;
-      const sendDiscount = tRider ? 0 : discount;
-      const sendDiscountReason = tRider ? '' : discountReason.trim();
+      const sendDiscountType = discountType;
+      const sendDiscount = discount;
+      const sendDiscountReason = discountReason.trim();
       const sendServiceFee = tOwn ? Number(talabatServiceFee) || 0 : 0;
       const sendDeliveryFee = tOwn ? Number(talabatDeliveryFee) || 0 : 0;
       if (!clientRefRef.current) clientRefRef.current = `pos-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

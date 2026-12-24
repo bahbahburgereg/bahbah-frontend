@@ -196,6 +196,14 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   const rep = shiftData?.report;
 
   const [mv, setMv] = useState({ type: 'out', kind: 'expense', amount: '', reason: '', recipient: '' });
+  const [staffNames, setStaffNames] = useState([]);
+  const [newStaffName, setNewStaffName] = useState('');
+  useEffect(() => { authFetch('/api/staff-names').then(r => r.json()).then(j => setStaffNames(Array.isArray(j.staffNames) ? j.staffNames : [])).catch(() => {}); }, []);
+  const saveStaffNames = async (names) => {
+    const r = await authFetch('/api/staff-names', { method: 'PUT', body: JSON.stringify({ staffNames: names }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) alert(j.error || 'حصل خطأ'); else setStaffNames(j.staffNames || []);
+  };
   const [settleDriver, setSettleDriver] = useState('');
   const [settleAmount, setSettleAmount] = useState('');
   const [closeOpen, setCloseOpen] = useState(false);
@@ -227,9 +235,10 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     const isAdvance = mv.type === 'out' && mv.kind === 'advance';
     const recipient = (mv.recipient || '').trim();
     if (!(amount > 0)) return alert('اكتب مبلغ صحيح');
-    if (isAdvance && recipient.length < 2) return alert('اكتب اسم اللي خد السلفة');
+    if (isAdvance && !staffNames.includes(recipient)) return alert(staffNames.length ? 'اختار اسم اللي خد السلفة من قائمة الاستاف' : 'مفيش أسماء استاف متسجلة لسه — الأدمن يضيف الأسماء الأول');
     const note = mv.reason.trim();
     if (!isAdvance && note.length < 2) return alert('اكتب السبب');
+    if (!isAdvance && mv.type === 'out' && (/سلف/.test(note) || staffNames.some(n => note.includes(n)))) return alert('دي سلفة، سجلها من السلف واختار الاسم');
     // السبب بيتكتب فيه اسم اللي خد السلفة عشان يظهر في كل التقارير القديمة والجديدة
     const reason = isAdvance ? (note ? `سلفة ${recipient} — ${note}` : `سلفة: ${recipient}`) : note;
     setMvBusy(true);
@@ -424,8 +433,21 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                         <button type="button" onClick={() => setMv({ ...mv, kind: 'advance' })} className={`flex-1 py-2 rounded-lg text-xs font-black border ${mv.kind === 'advance' ? 'bg-amber-600 text-white border-amber-400' : 'bg-zinc-800 text-zinc-300 border-zinc-600'}`}>💰 سلفة لشخص</button>
                       </div>
                     )}
-                    {mv.type === 'out' && mv.kind === 'advance' && (
-                      <input value={mv.recipient} onChange={(e) => setMv({ ...mv, recipient: e.target.value })} placeholder="اسم اللي خد السلفة (مثال: أحمد)" className={inp} />
+                    {mv.type === 'out' && mv.kind === 'advance' && (staffNames.length ? (
+                      <select value={mv.recipient} onChange={(e) => setMv({ ...mv, recipient: e.target.value })} className={inp}>
+                        <option value="">اختار اسم اللي خد السلفة</option>
+                        {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    ) : <p className="text-[12px] text-orange-300 font-bold">مفيش أسماء استاف متسجلة لسه{isAdmin ? ' — ضيف الأسماء تحت' : ' — قول للأدمن يضيف الأسماء'}</p>)}
+                    {isAdmin && (
+                      <div className="border border-[#1F0A0E] rounded-xl p-2 space-y-2">
+                        <p className="text-[11px] text-zinc-400 font-black">👥 أسماء الاستاف (للسلف بس)</p>
+                        <div className="flex flex-wrap gap-1.5">{staffNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveStaffNames(staffNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
+                        <div className="flex gap-2">
+                          <input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="اسم جديد" className={inp} />
+                          <button type="button" onClick={() => { const n = newStaffName.trim(); if (n.length >= 2 && !staffNames.includes(n)) { saveStaffNames([...staffNames, n]); setNewStaffName(''); } }} className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
+                        </div>
+                      </div>
                     )}
                     <div className="flex gap-2">
                       <input type="number" min="0" value={mv.amount} onChange={(e) => setMv({ ...mv, amount: e.target.value })} placeholder="المبلغ" className={inp + ' !w-24'} dir="ltr" />
