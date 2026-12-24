@@ -815,7 +815,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     try {
       const res = await authFetch('/api/orders?scope=live');
       const data = await res.json();
-      if (Array.isArray(data)) { setOrders(data); handleAutoPrint(data); }
+      if (Array.isArray(data)) {
+        const merged = data.map((o) => {
+          const pend = pendingStatusRef.current.get(String(o._id || o.orderId));
+          return pend ? { ...o, ...pend } : o;
+        });
+        setOrders(merged); handleAutoPrint(merged);
+      }
     } catch (err) {}
   };
 
@@ -986,13 +992,17 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   }, [token, cashierTab]);
 
   const statusBusyRef = useRef(new Set());
+  const pendingStatusRef = useRef(new Map()); // حالة متفائلة لسه السيرفر ما أكدهاش — البولينج ما يرجعهاش لورا
   const [actingKey, setActingKey] = useState(null);
   const updateOrderStatus = async (orderId, newStatus, extra = {}) => {
     const statusKey = `${orderId}::${newStatus || 'extra'}`;
     if (statusBusyRef.current.has(statusKey)) return false;
     statusBusyRef.current.add(statusKey);
     setActingKey(statusKey);
-    if (newStatus) setOrders((prev) => prev.map((o) => String(o._id || o.orderId) === String(orderId) ? { ...o, status: newStatus, ...extra } : o));
+    if (newStatus) {
+      pendingStatusRef.current.set(String(orderId), { status: newStatus, ...extra });
+      setOrders((prev) => prev.map((o) => String(o._id || o.orderId) === String(orderId) ? { ...o, status: newStatus, ...extra } : o));
+    }
     try {
       try {
         const res = await authFetch(`/api/orders/${orderId}`, { method: 'PUT', body: JSON.stringify(newStatus ? { status: newStatus, ...extra } : extra) });
@@ -1002,8 +1012,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           fetchOrders();
           return false;
         }
-        fetchOrders();
-        refreshShift();
+        // البولينج كل ثانيتين هيجيب الحالة المؤكدة؛ ما نعملش طلبات زيادة تبطأ الزرار
+        setTimeout(() => pendingStatusRef.current.delete(String(orderId)), 5000);
         return true;
       } catch (err) {
         if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر، حاول تاني');
@@ -1379,9 +1389,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <div className="flex gap-2 flex-wrap">
           {ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' && ord.status !== 'cancelled' && (
             <button onClick={async () => {
-              const confirmed = window.confirm(`هل اتصلت فعلاً بالعميل ${ord.customerPhone} وتأكدت إن الرقم يخصه؟`);
-              if (!confirmed) return;
-              setOrders((prev) => prev.map((o) => o.customerPhone === ord.customerPhone ? { ...o, phoneStatus: 'verified' } : o));
+              pendingStatusRef.current.set(String(ord._id || ord.orderId), { ...(pendingStatusRef.current.get(String(ord._id || ord.orderId)) || {}), phoneStatus: 'verified' }); setTimeout(() => pendingStatusRef.current.delete(String(ord._id || ord.orderId)), 8000); setOrders((prev) => prev.map((o) => o.customerPhone === ord.customerPhone ? { ...o, phoneStatus: 'verified' } : o));
               try {
                 const r = await authFetch('/api/customers/verify-by-call', { method: 'POST', body: JSON.stringify({ phone: ord.customerPhone }) });
                 if (!r.ok) fetchOrders();

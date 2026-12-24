@@ -200,9 +200,13 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   const [newStaffName, setNewStaffName] = useState('');
   useEffect(() => { authFetch('/api/staff-names').then(r => r.json()).then(j => setStaffNames(Array.isArray(j.staffNames) ? j.staffNames : [])).catch(() => {}); }, []);
   const saveStaffNames = async (names) => {
-    const r = await authFetch('/api/staff-names', { method: 'PUT', body: JSON.stringify({ staffNames: names }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) alert(j.error || 'حصل خطأ'); else setStaffNames(j.staffNames || []);
+    const prev = staffNames;
+    setStaffNames(names); // يظهر فورًا، والحفظ وراه في الخلفية
+    try {
+      const r = await authFetch('/api/staff-names', { method: 'PUT', body: JSON.stringify({ staffNames: names }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setStaffNames(prev); alert(j.error || 'حصل خطأ'); }
+    } catch (e) { setStaffNames(prev); alert('تعذر الاتصال بالسيرفر، جرّب تاني'); }
   };
   const [settleDriver, setSettleDriver] = useState('');
   const [settleAmount, setSettleAmount] = useState('');
