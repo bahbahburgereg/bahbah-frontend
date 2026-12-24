@@ -239,10 +239,10 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     const isAdvance = mv.type === 'out' && mv.kind === 'advance';
     const recipient = (mv.recipient || '').trim();
     if (!(amount > 0)) return alert('اكتب مبلغ صحيح');
-    if (isAdvance && !staffNames.includes(recipient)) return alert(staffNames.length ? 'اختار اسم اللي خد السلفة من قائمة الاستاف' : 'مفيش أسماء استاف متسجلة لسه — الأدمن يضيف الأسماء الأول');
+    if (isAdvance && !staffNames.includes(recipient)) return alert(staffNames.length ? 'يرجى اختيار اسم الموظف المستلم للسلفة' : 'لا توجد أسماء موظفين مسجلة بعد — يرجى إضافتها أولًا');
     const note = mv.reason.trim();
     if (!isAdvance && note.length < 2) return alert('اكتب السبب');
-    if (!isAdvance && mv.type === 'out' && (/سلف/.test(note) || staffNames.some(n => note.includes(n)))) return alert('دي سلفة، سجلها من السلف واختار الاسم');
+    if (!isAdvance && mv.type === 'out' && (/سلف/.test(note) || staffNames.some(n => note.includes(n)))) return alert('هذه سلفة، يرجى تسجيلها من قسم السلف واختيار اسم الموظف');
     // السبب بيتكتب فيه اسم اللي خد السلفة عشان يظهر في كل التقارير القديمة والجديدة
     const reason = isAdvance ? (note ? `سلفة ${recipient} — ${note}` : `سلفة: ${recipient}`) : note;
     setMvBusy(true);
@@ -351,7 +351,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
 
   const staffBox = isAdmin ? (
     <div className="max-w-md mx-auto bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-2">
-      <p className="text-sm text-[#FFB800] font-black">👥 أسماء الاستاف (للسلف بس)</p>
+      <p className="text-sm text-[#FFB800] font-black">👥 أسماء الموظفين (للسلف فقط)</p>
       <div className="flex flex-wrap gap-1.5">{staffNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveStaffNames(staffNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
       <div className="flex gap-2">
         <input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="اسم جديد" className={inp} />
@@ -446,14 +446,15 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                     {mv.type === 'out' && (
                       <div className="flex gap-2">
                         <button type="button" onClick={() => setMv({ ...mv, kind: 'expense' })} className={`flex-1 py-2 rounded-lg text-xs font-black border ${mv.kind === 'advance' ? 'bg-zinc-800 text-zinc-300 border-zinc-600' : 'bg-red-600 text-white border-red-400'}`}>💸 مصروف عادي</button>
-                        <button type="button" onClick={() => setMv({ ...mv, kind: 'advance' })} className={`flex-1 py-2 rounded-lg text-xs font-black border ${mv.kind === 'advance' ? 'bg-amber-600 text-white border-amber-400' : 'bg-zinc-800 text-zinc-300 border-zinc-600'}`}>💰 سلفة لشخص</button>
+                        <button type="button" onClick={() => setMv({ ...mv, kind: 'advance' })} className={`flex-1 py-2 rounded-lg text-xs font-black border ${mv.kind === 'advance' ? 'bg-amber-600 text-white border-amber-400' : 'bg-zinc-800 text-zinc-300 border-zinc-600'}`}>💰 سلفة موظف</button>
                       </div>
                     )}
                     {mv.type === 'out' && mv.kind === 'advance' && (staffNames.length ? (
                       <select value={mv.recipient} onChange={(e) => setMv({ ...mv, recipient: e.target.value })} className={inp}>
+                        <option value="">اختر اسم الموظف</option>
                         {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
-                    ) : <p className="text-[12px] text-orange-300 font-bold">مفيش أسماء استاف متسجلة لسه{isAdmin ? ' — ضيف الأسماء تحت' : ' — قول للأدمن يضيف الأسماء'}</p>)}
+                    ) : <p className="text-[12px] text-orange-300 font-bold">لا توجد أسماء موظفين مسجلة بعد{isAdmin ? ' — يرجى إضافة الأسماء' : ' — يرجى إبلاغ المدير لإضافة الأسماء'}</p>)}
                     <div className="flex gap-2">
                       <input type="number" min="0" value={mv.amount} onChange={(e) => setMv({ ...mv, amount: e.target.value })} placeholder="المبلغ" className={inp + ' !w-24'} dir="ltr" />
                       <input value={mv.reason} onChange={(e) => setMv({ ...mv, reason: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addMovement(); }} placeholder={mv.type === 'out' && mv.kind === 'advance' ? 'ملاحظة اختيارية عن السلفة' : 'السبب (ثلج، غاز، بقشيش...)'} className={inp} />
