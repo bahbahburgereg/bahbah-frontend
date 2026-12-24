@@ -345,8 +345,20 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   const cashSplit = cashSplitOf(rep || {});
   const talabatVisa = num(rep?.talabatVisa);
 
+  const staffBox = isAdmin ? (
+    <div className="max-w-md mx-auto bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-2">
+      <p className="text-sm text-[#FFB800] font-black">👥 أسماء الاستاف (للسلف بس)</p>
+      <div className="flex flex-wrap gap-1.5">{staffNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveStaffNames(staffNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
+      <div className="flex gap-2">
+        <input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="اسم جديد" className={inp} />
+        <button type="button" onClick={() => { const n = newStaffName.trim(); if (n.length >= 2 && !staffNames.includes(n)) { saveStaffNames([...staffNames, n]); setNewStaffName(''); } }} className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-5">
+      {staffBox}
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>
@@ -439,16 +451,6 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                         {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
                     ) : <p className="text-[12px] text-orange-300 font-bold">مفيش أسماء استاف متسجلة لسه{isAdmin ? ' — ضيف الأسماء تحت' : ' — قول للأدمن يضيف الأسماء'}</p>)}
-                    {isAdmin && (
-                      <div className="border border-[#1F0A0E] rounded-xl p-2 space-y-2">
-                        <p className="text-[11px] text-zinc-400 font-black">👥 أسماء الاستاف (للسلف بس)</p>
-                        <div className="flex flex-wrap gap-1.5">{staffNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveStaffNames(staffNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
-                        <div className="flex gap-2">
-                          <input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="اسم جديد" className={inp} />
-                          <button type="button" onClick={() => { const n = newStaffName.trim(); if (n.length >= 2 && !staffNames.includes(n)) { saveStaffNames([...staffNames, n]); setNewStaffName(''); } }} className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
-                        </div>
-                      </div>
-                    )}
                     <div className="flex gap-2">
                       <input type="number" min="0" value={mv.amount} onChange={(e) => setMv({ ...mv, amount: e.target.value })} placeholder="المبلغ" className={inp + ' !w-24'} dir="ltr" />
                       <input value={mv.reason} onChange={(e) => setMv({ ...mv, reason: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addMovement(); }} placeholder={mv.type === 'out' && mv.kind === 'advance' ? 'ملاحظة اختيارية عن السلفة' : 'السبب (ثلج، غاز، بقشيش...)'} className={inp} />
