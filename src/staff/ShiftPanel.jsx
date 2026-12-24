@@ -451,7 +451,6 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                     )}
                     {mv.type === 'out' && mv.kind === 'advance' && (staffNames.length ? (
                       <select value={mv.recipient} onChange={(e) => setMv({ ...mv, recipient: e.target.value })} className={inp}>
-                        <option value="">اختار اسم اللي خد السلفة</option>
                         {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
                     ) : <p className="text-[12px] text-orange-300 font-bold">مفيش أسماء استاف متسجلة لسه{isAdmin ? ' — ضيف الأسماء تحت' : ' — قول للأدمن يضيف الأسماء'}</p>)}
