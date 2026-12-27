@@ -191,6 +191,177 @@ const DayReportCard = ({ authFetch, isAdmin, requestPrint, card, inp }) => {
   );
 };
 
+// محاسبة السائقين لكل طلعة: رصيد لحظي لكل سائق، وزر «تحاسب» يعرض
+// أوردراته من آخر تحاسب والصافي قبل التأكيد. التأكيد متفائل: الرصيد
+// بيتصفّر على الشاشة فورًا والحفظ وراه، ولو فشل بيرجع زي ما كان.
+const DriverSettleCard = ({ authFetch, isAdmin, shiftOpen, refreshShift, card }) => {
+  const [drivers, setDrivers] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [modal, setModal] = useState(null); // { driverName, orders }
+  const [picked, setPicked] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState([]);
+
+  const load = async () => {
+    try {
+      const r = await authFetch('/api/driver-settlements/balances');
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(j.drivers)) setDrivers(j.drivers);
+    } catch (e) {}
+    setLoaded(true);
+  };
+  const loadHistory = async () => {
+    if (!isAdmin) return;
+    try {
+      const r = await authFetch('/api/driver-settlements/history?limit=50');
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(j.settlements)) setHistory(j.settlements);
+    } catch (e) {}
+  };
+  useEffect(() => {
+    load(); loadHistory();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openSettle = (d) => {
+    const all = {};
+    (d.orders || []).forEach((o) => { all[o.id] = true; });
+    setPicked(all);
+    setMsg('');
+    setModal(d);
+  };
+  const pickedOrders = modal ? (modal.orders || []).filter((o) => picked[o.id]) : [];
+  const totals = pickedOrders.reduce((a, o) => ({
+    cashToReturn: a.cashToReturn + (Number(o.cashToReturn) || 0),
+    alreadyReceived: a.alreadyReceived + (Number(o.alreadyReceived) || 0),
+    feesOwed: a.feesOwed + (Number(o.feesOwed) || 0)
+  }), { cashToReturn: 0, alreadyReceived: 0, feesOwed: 0 });
+  const net = Math.round((totals.cashToReturn - totals.feesOwed) * 100) / 100;
+  const netText = (n) => n > 0 ? `يُسلّم ${money(n)}` : n < 0 ? `يستلم ${money(-n)}` : 'الصافي صفر';
+
+  const confirmSettle = async () => {
+    if (!modal || busy || pickedOrders.length === 0) return;
+    const driverName = modal.driverName;
+    const orderIds = pickedOrders.map((o) => o.id);
+    const prev = drivers;
+    setBusy(true);
+    setModal(null);
+    // متفائل: شيل الأوردرات المتحاسبة من الرصيد فورًا
+    setDrivers((list) => list.map((d) => {
+      if (d.driverName !== driverName) return d;
+      const orders = (d.orders || []).filter((o) => !orderIds.includes(o.id));
+      const cashToReturn = orders.reduce((a, o) => a + (Number(o.cashToReturn) || 0), 0);
+      const feesOwed = orders.reduce((a, o) => a + (Number(o.feesOwed) || 0), 0);
+      return { ...d, orders, count: orders.length, cashToReturn, feesOwed, net: Math.round((cashToReturn - feesOwed) * 100) / 100 };
+    }));
+    try {
+      const r = await authFetch('/api/driver-settlements/settle', { method: 'POST', body: JSON.stringify({ driverName, orderIds }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setDrivers(prev); setMsg(j.error || 'حصل خطأ، لم تتم المحاسبة'); load(); }
+      else {
+        setMsg(`✅ تم تحاسب ${driverName}: ${netText(Number(j.settlement?.net) || 0)}`);
+        load(); loadHistory();
+        if (refreshShift) refreshShift();
+      }
+    } catch (e) {
+      setDrivers(prev);
+      setMsg('تعذر الاتصال بالسيرفر، لم تتم المحاسبة');
+      load();
+    }
+    setBusy(false);
+  };
+
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmSettle(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal, picked, busy]);
+
+  return (
+    <div className={card + ' space-y-3'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-black text-[#FFB800] text-lg">🛵 محاسبة السائقين (كل طلعة)</h4>
+        <button type="button" onClick={() => { load(); loadHistory(); }} className="bg-zinc-700 text-white px-3 py-1.5 rounded-xl text-xs font-black">🔄 تحديث</button>
+      </div>
+      <p className="text-[11px] text-zinc-500">كل سائق يتحاسب أول ما يرجع من الطلعة، مش آخر الوردية. الكاش: يرجّع قيمة الأكل وأجرته معاه. فيزا/إنستاباي/محفظة وطلبات فيزا: أجرته مستحقة له من الدرج. الصافي بيجمع الطلعة كلها.</p>
+      {msg && <p className="text-sm font-bold text-orange-300">{msg}</p>}
+      {!shiftOpen && <p className="text-[12px] text-orange-300 font-bold">افتح وردية أولًا عشان التحاسب يتسجل عليها.</p>}
+      {loaded && drivers.length === 0 && <p className="text-zinc-500 text-sm">لا توجد أسماء سائقين مسجلة بعد{isAdmin ? ' — أضف الأسماء من قسم «أسماء السائقين» بالأعلى' : ' — يرجى إبلاغ المدير لإضافة الأسماء'}.</p>}
+      <div className="space-y-2">
+        {drivers.map((d) => (
+          <div key={d.driverName} className="flex flex-wrap items-center gap-3 bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3">
+            <div className="flex-1 min-w-[160px]">
+              <p className="font-black text-white">{d.driverName} <span className="text-zinc-500 text-xs font-bold">({d.count} أوردر من آخر تحاسب)</span></p>
+              <p className="text-[11px] text-zinc-400">نقدية تُسلَّم: {money(d.cashToReturn)} · أجور مستحقة: {money(d.feesOwed)}{Number(d.alreadyReceived) > 0 ? ` · مستلم قبل كده: ${money(d.alreadyReceived)}` : ''}</p>
+            </div>
+            <span className={`font-black ${Number(d.net) > 0 ? 'text-green-400' : Number(d.net) < 0 ? 'text-orange-300' : 'text-zinc-400'}`}>{netText(Number(d.net) || 0)}</span>
+            <button type="button" disabled={!shiftOpen || busy || d.count === 0} onClick={() => openSettle(d)} className="bg-[#FF4500] hover:bg-[#E03D00] disabled:opacity-40 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl text-sm font-black">تحاسب</button>
+          </div>
+        ))}
+      </div>
+
+      {isAdmin && history.length > 0 && (
+        <details className="border-t border-[#1F0A0E] pt-3">
+          <summary className="cursor-pointer font-black text-[#FFB800] text-sm">📜 سجل محاسبات السائقين (للمدير)</summary>
+          <div className="space-y-2 mt-3 max-h-80 overflow-y-auto">
+            {history.map((h) => (
+              <div key={h.id} className="bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="font-black text-white">{h.driverName}</span>
+                  <span className="text-zinc-400">{fmtDT(h.at)} · بواسطة {h.by}</span>
+                  <span className="font-black text-[#FFB800]">{netText(Number(h.net) || 0)}</span>
+                </div>
+                <p className="text-zinc-400 mt-1">نقدية: {money(h.cashToReturn)}{Number(h.alreadyReceived) > 0 ? ` + مستلم ${money(h.alreadyReceived)}` : ''} · أجور: {money(h.feesOwed)} · أوردرات: {(h.orders || []).map((o) => `#${o.receiptNo || o.orderId}`).join('، ')}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {modal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => !busy && setModal(null)}>
+          <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-black text-[#FFB800]">🛵 تحاسب السائق: {modal.driverName}</h3>
+            <p className="text-xs text-zinc-400 font-bold">أوردرات من آخر تحاسب. ألغِ تحديد أي أوردر لسه ما رجعش بيه، وهيبقى للطلعة الجاية.</p>
+            <div className="space-y-2">
+              {(modal.orders || []).map((o) => (
+                <label key={o.id} className="flex items-start gap-3 bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2.5 cursor-pointer">
+                  <input type="checkbox" checked={!!picked[o.id]} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.checked })} className="mt-1 w-5 h-5 accent-[#FF4500]" />
+                  <span className="flex-1 text-sm">
+                    <span className="font-black text-white">#{o.receiptNo || o.orderId}</span>
+                    <span className="text-zinc-400 text-xs"> · {o.typeLabel}{o.talabatNo ? ` (${o.talabatNo})` : ''} · {o.payment} · الإجمالي {money(o.grandTotal)} · الأجرة {money(o.fee)}{o.outForDelivery ? ' · مع السائق' : ''}</span>
+                    <span className="block text-xs font-bold mt-0.5">
+                      {Number(o.cashToReturn) > 0 && <span className="text-green-400">يُسلّم نقدية {money(o.cashToReturn)} </span>}
+                      {Number(o.alreadyReceived) > 0 && <span className="text-zinc-400">نقدية مستلمة {money(o.alreadyReceived)} </span>}
+                      {Number(o.feesOwed) > 0 && <span className="text-orange-300">أجرة مستحقة {money(o.feesOwed)}</span>}
+                      {Number(o.cashToReturn) === 0 && Number(o.alreadyReceived) === 0 && Number(o.feesOwed) === 0 && <span className="text-zinc-400">لا نقدية ولا أجرة مستحقة</span>}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="bg-[#050304] border border-[#1F0A0E] rounded-xl p-4 space-y-1.5 text-sm">
+              <div className="flex justify-between"><span className="text-zinc-400">نقدية تُسلَّم للكاشير</span><span className="font-black text-green-400">{money(totals.cashToReturn)}</span></div>
+              {totals.alreadyReceived > 0 && <div className="flex justify-between"><span className="text-zinc-400">نقدية مستلمة قبل التحاسب</span><span className="font-bold text-zinc-300">{money(totals.alreadyReceived)}</span></div>}
+              <div className="flex justify-between"><span className="text-zinc-400">أجور مستحقة للسائق</span><span className="font-black text-orange-300">{money(totals.feesOwed)}</span></div>
+              <div className="flex justify-between border-t border-[#1F0A0E] pt-2 text-base"><span className="font-black text-white">الصافي</span><span className="font-black text-[#FFB800]">{netText(net)}</span></div>
+            </div>
+            <div className="flex gap-3">
+              <button type="button" disabled={busy || pickedOrders.length === 0} onClick={confirmSettle} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-black py-3 rounded-xl">{busy ? 'جارٍ التحاسب...' : `تأكيد التحاسب — ${netText(net)}`}</button>
+              <button type="button" disabled={busy} onClick={() => setModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closedShifts, refreshClosed, requestPrint, activeCount }) => {
   const shift = shiftData?.shift;
   const rep = shiftData?.report;
@@ -208,15 +379,24 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
       if (!r.ok) { setStaffNames(prev); alert(j.error || 'حصل خطأ'); }
     } catch (e) { setStaffNames(prev); alert('تعذر الاتصال بالسيرفر، جرّب تاني'); }
   };
-  const [settleDriver, setSettleDriver] = useState('');
-  const [settleAmount, setSettleAmount] = useState('');
+  const [driverNames, setDriverNames] = useState([]);
+  const [newDriverName, setNewDriverName] = useState('');
+  useEffect(() => { authFetch('/api/driver-names').then(r => r.json()).then(j => setDriverNames(Array.isArray(j.driverNames) ? j.driverNames : [])).catch(() => {}); }, []);
+  const saveDriverNames = async (names) => {
+    const prev = driverNames;
+    setDriverNames(names); // يظهر فورًا، والحفظ وراه في الخلفية
+    try {
+      const r = await authFetch('/api/driver-names', { method: 'PUT', body: JSON.stringify({ driverNames: names }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setDriverNames(prev); alert(j.error || 'حصل خطأ'); }
+    } catch (e) { setDriverNames(prev); alert('تعذر الاتصال بالسيرفر، جرّب تاني'); }
+  };
   const [closeOpen, setCloseOpen] = useState(false);
   const [notes, setNotes] = useState('');
   // علم مشغول منفصل لكل إجراء عشان إجراء ميمنعش أو يكرر إجراء تاني
   const [mvBusy, setMvBusy] = useState(false);
   const [closeBusy, setCloseBusy] = useState(false);
-  const [settleBusy, setSettleBusy] = useState(false);
-  const [clearBusy, setClearBusy] = useState(false);
+
 
   const defRange = () => {
     const n = new Date(); const f = new Date(n); f.setHours(6, 0, 0, 0);
@@ -252,22 +432,6 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
       if (!r.ok) alert(d.error || 'حصل خطأ'); else { setMv({ type: mv.type, kind: mv.kind, amount: '', reason: '', recipient: '' }); await refreshShift(); }
     } catch (e) {}
     setMvBusy(false);
-  };
-
-  const submitDriverSettlement = async () => {
-    if (settleBusy) return;
-    const driverName = settleDriver.trim();
-    const amount = Number(settleAmount);
-    if (!driverName) return alert('اكتب اسم السواق');
-    if (!(amount > 0)) return alert('اكتب مبلغ التسوية');
-    setSettleBusy(true);
-    try {
-      const r = await authFetch('/api/shifts/driver-settlement', { method: 'POST', body: JSON.stringify({ driverName, amount }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) alert(d.error || 'حصل خطأ');
-      else { setSettleAmount(''); await refreshShift(); alert(`تم تسجيل تسوية ${money(amount)} للسواق ${driverName}`); }
-    } catch (e) {}
-    setSettleBusy(false);
   };
 
   // طباعة ملخص المبيعات (Net Sales) من غير تقفيل — متاحة للكاشير والأدمن
@@ -333,18 +497,6 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     </div>
   );
 
-  const clearOldDrivers = async () => {
-    if (clearBusy) return;
-    if (!window.confirm('هتمسح كل عهد السواقين القديمة (قبل النهارده) من الشاشة دي؟ ده مش بيغيّر حساب الدرج، وماينفعش ترجعها.')) return;
-    setClearBusy(true);
-    try {
-      const r = await authFetch('/api/shifts/clear-old-driver-balances', { method: 'POST' });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) alert(d.error || 'حصل خطأ'); else { await refreshShift(); alert(`تم مسح العهد القديمة (${d.cleared} سواق)`); }
-    } catch (e) {}
-    setClearBusy(false);
-  };
-
   const expected = num(rep?.expectedCash);
   const cashSplit = cashSplitOf(rep || {});
   const talabatVisa = num(rep?.talabatVisa);
@@ -360,9 +512,23 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     </div>
   ) : null;
 
+  const driverBox = isAdmin ? (
+    <div className="max-w-md mx-auto bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-2">
+      <p className="text-sm text-[#FFB800] font-black">🛵 أسماء السائقين (لمحاسبة كل طلعة)</p>
+      <div className="flex flex-wrap gap-1.5">{driverNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveDriverNames(driverNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
+      <div className="flex gap-2">
+        <input value={newDriverName} onChange={(e) => setNewDriverName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { const n = newDriverName.trim(); if (n.length >= 2 && !driverNames.includes(n)) { saveDriverNames([...driverNames, n]); setNewDriverName(''); } } }} placeholder="اسم سائق جديد" className={inp} />
+        <button type="button" onClick={() => { const n = newDriverName.trim(); if (n.length >= 2 && !driverNames.includes(n)) { saveDriverNames([...driverNames, n]); setNewDriverName(''); } }} className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
+      </div>
+      {driverNames.length === 0 && <p className="text-[11px] text-orange-300 font-bold">أضف أسماء السائقين هنا أولًا، وبعدها اختيار السائق في كل أوردر توصيل هيبقى من القائمة دي.</p>}
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-5">
       {staffBox}
+      {driverBox}
+      <DriverSettleCard authFetch={authFetch} isAdmin={isAdmin} shiftOpen={!!shift} refreshShift={refreshShift} card={card} />
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>
@@ -437,7 +603,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                   <div className={`${'border-t border-[#1F0A0E] pt-3'} space-y-2`}>
                     <p className="text-xs font-bold text-zinc-400">تسجيل مصروف أو إيداع</p>
                     <p className="text-[11px] text-orange-300 font-bold">المصروف بيطلع من كاش الدرج بس. لو مفيش كاش في الدرج (أوردرات انستا / فيزا / طلبات فيزا) السيستم مش هيقبله.</p>
-                    <div className="flex flex-wrap gap-1.5 items-center"><span className="text-[11px] text-zinc-500">مصروف سريع:</span>{['أجرة سواق', 'ثلج', 'غاز', 'خضار', 'بقشيش', 'صيانة', 'مواصلات', 'أخرى'].map(x => <button key={x} type="button" onClick={() => setMv({ ...mv, type: 'out', kind: 'expense', reason: x })} className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-red-500/40 text-red-300">{x}</button>)}</div>
+                    <div className="flex flex-wrap gap-1.5 items-center"><span className="text-[11px] text-zinc-500">مصروف سريع:</span>{['ثلج', 'غاز', 'خضار', 'بقشيش', 'صيانة', 'مواصلات', 'أخرى'].map(x => <button key={x} type="button" onClick={() => setMv({ ...mv, type: 'out', kind: 'expense', reason: x })} className="px-2.5 py-1 rounded-lg text-[11px] font-black border border-red-500/40 text-red-300">{x}</button>)}</div>
 
                     <div className="flex gap-2">
                       <button type="button" onClick={() => setMv({ ...mv, type: 'out' })} className={`flex-1 py-2 rounded-lg text-xs font-black border ${mv.type === 'out' ? 'bg-red-600 text-white border-red-400' : 'bg-[#050304] text-zinc-400 border-[#1F0A0E]'}`}>➖ مصروف / سحب</button>
@@ -466,8 +632,8 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                     <div className="border-t border-[#1F0A0E] pt-3 space-y-1.5 max-h-40 overflow-y-auto">
                       {rep.movements.map((m, i) => (
                         <div key={i} className="flex justify-between text-xs">
-                          <span className="text-zinc-300">{m.type === 'in' ? '➕' : (m.category === 'advance' ? '💰' : '➖')} {m.reason} <span className="text-zinc-500">({m.by} · {new Date(m.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})</span></span>
-                          <span className={`font-black ${m.type === 'in' ? 'text-green-400' : 'text-red-400'}`}>{money(m.amount)}</span>
+                          <span className="text-zinc-300">{m.type === 'driver_settlement' ? '🛵' : m.type === 'in' ? '➕' : (m.category === 'advance' ? '💰' : '➖')} {m.reason} <span className="text-zinc-500">({m.by} · {new Date(m.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})</span></span>
+                          <span className={`font-black ${m.type === 'driver_settlement' ? 'text-[#FFB800]' : m.type === 'in' ? 'text-green-400' : 'text-red-400'}`}>{m.type === 'driver_settlement' ? (Number(m.amount) > 0 ? `يُسلّم ${money(m.amount)}` : Number(m.amount) < 0 ? `يستلم ${money(-Number(m.amount))}` : money(0)) : money(m.amount)}</span>
                         </div>
                       ))}
                     </div>
@@ -482,6 +648,21 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                     <div key={i} className="flex justify-between text-sm py-1 border-b border-[#1F0A0E] last:border-0"><span className="text-zinc-300">{e.reason} <span className="text-zinc-500 text-xs">({e.by} · {new Date(e.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})</span></span><span className="font-black text-red-400">- {money(e.amount)}</span></div>
                   ))}
                   <p className="text-[11px] text-zinc-500">بتتخصم من كاش الدرج بس، مش من المبيعات.</p>
+                </div>
+              )}
+              {(rep.driverSettlements || []).length > 0 && (
+                <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-5 space-y-2">
+                  <h4 className="font-black text-[#FFB800] text-lg">🛵 محاسبات السائقين في الوردية — {rep.driverSettlements.length} طلعة</h4>
+                  {rep.driverSettlements.map((d) => (
+                    <div key={d.id} className="text-sm py-1.5 border-b border-[#1F0A0E] last:border-0">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="font-black text-white">{d.driverName} <span className="text-zinc-500 text-xs">({new Date(d.at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} · {d.by})</span></span>
+                        <span className="font-black text-[#FFB800]">{Number(d.net) > 0 ? `سلّم ${money(d.net)}` : Number(d.net) < 0 ? `استلم ${money(-Number(d.net))}` : 'الصافي صفر'}</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400">أوردرات: {(d.orders || []).map((o) => `#${o.receiptNo || o.orderId}`).join('، ')} · نقدية {money(d.cashToReturn)}{Number(d.alreadyReceived) > 0 ? ` + مستلم ${money(d.alreadyReceived)}` : ''} · أجور {money(d.feesOwed)}</p>
+                    </div>
+                  ))}
+                  <p className="text-[11px] text-zinc-500">المحاسبات دي للتوثيق بس — كاش الدرج وأجور السائقين محسوبين أصلًا من الأوردرات، فمش بيتخصموا تاني.</p>
                 </div>
               )}
               {(rep.waitingDriverCash || []).length > 0 && (
@@ -607,6 +788,11 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
               <div className="text-xs text-zinc-400">{rep?.count || 0} أوردر{Number(rep?.discounts) > 0 ? ` · خصومات ${money(rep.discounts)}` : ''}</div>
             </div>
             {<div className="text-xs bg-[#050304] border border-[#1F0A0E] rounded-lg p-2 text-zinc-400">المتوقع في الدرج: <b className="text-white">{money(expected)}</b></div>}
+            {(rep?.driverUnsettled || []).length > 0 && (
+              <div className="text-xs bg-orange-500/10 border border-orange-500/40 rounded-lg p-2 text-orange-300 font-bold">
+                ⚠️ لسه فيه سائقين ما اتحاسبوش: {rep.driverUnsettled.map((d) => `${d.driverName} (${d.count} أوردر، ${Number(d.net) > 0 ? `يُسلّم ${money(d.net)}` : Number(d.net) < 0 ? `يستلم ${money(-Number(d.net))}` : 'صافي صفر'})`).join(' · ')} — رصيدهم هيكمّل للوردية الجاية.
+              </div>
+            )}
             <div className="space-y-2">
               <label className="block text-sm font-black text-white">ملاحظة (اختياري)</label>
               <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="اكتب هنا لو في حاجة" className={inp} />

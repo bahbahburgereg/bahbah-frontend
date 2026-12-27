@@ -192,10 +192,22 @@ const ReportBody = ({ order }) => {
       )}
       {m.notes && (<div className="rc-shift-block"><div className="rc-note">ملاحظة: {m.notes}</div></div>)}
 
+      {(r.driverSettlements || []).length > 0 && (
+        <div className="rc-shift-block">
+          {section('محاسبات السائقين')}
+          {r.driverSettlements.map((d, i) => (
+            <div key={i}>
+              <div className="rc-row rc-small"><span>{d.driverName} ({d.by})</span><span>{num(d.net) > 0 ? `سلّم ${money(d.net)}` : num(d.net) < 0 ? `استلم ${money(-num(d.net))}` : 'الصافي صفر'}</span></div>
+              <div className="rc-row rc-small"><span>أوردرات {(d.orders || []).map((o) => `#${o.receiptNo || o.orderId}`).join('، ')}</span><span>نقدية {money(d.cashToReturn)}{num(d.alreadyReceived) > 0 ? ` + مستلم ${money(d.alreadyReceived)}` : ''} · أجور {money(d.feesOwed)}</span></div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {(r.movements || []).length > 0 && (
         <div className="rc-shift-block">
           {section('حركات الدرج')}
-          {r.movements.map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{money(mv.amount)}</span></div>)}
+          {r.movements.map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'driver_settlement' ? '🛵' : mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{mv.type === 'driver_settlement' ? (num(mv.amount) > 0 ? `يُسلّم ${money(mv.amount)}` : num(mv.amount) < 0 ? `يستلم ${money(-num(mv.amount))}` : money(0)) : money(mv.amount)}</span></div>)}
         </div>
       )}
 
@@ -598,6 +610,14 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   const [driverModal, setDriverModal] = useState(null);
   const [driverName, setDriverName] = useState('');
+  const [driverNames, setDriverNames] = useState([]);
+  const fetchDriverNames = async () => {
+    try {
+      const r = await authFetch('/api/driver-names');
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(j.driverNames)) setDriverNames(j.driverNames);
+    } catch (err) {}
+  };
   const [completionPay, setCompletionPay] = useState('cash');
   const [cancelModal, setCancelModal] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -957,6 +977,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   useEffect(() => {
     if (!token) return;
+    fetchDriverNames();
     fetchOrders();
     if (isAdmin) fetchShifts();
     fetch(`${API_BASE}/api/zones`).then((r) => r.json()).then((d) => { if (Array.isArray(d)) setEtaZones(d); }).catch(() => {});
@@ -1048,12 +1069,14 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     if (ok && autoPrint) requestPrint({ ...ord, ...extra }, 'customer');
     return ok;
   };
+  const needsDriver = (ord) => ord.orderType === 'delivery' || (ord.orderType === 'talabat' && ord.talabatDelivery === 'own');
   const finishOrder = (ord) => {
     const miss = missingCustomerData(ord);
     if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
-    if (ord.orderType === 'delivery' || !ord.paymentMethod) {
-      setDriverName('');
+    if (needsDriver(ord) || !ord.paymentMethod) {
+      setDriverName(ord.driverName || '');
       setCompletionPay(ord.paymentMethod || '');
+      fetchDriverNames();
       setDriverModal(ord);
       return;
     }
@@ -1066,9 +1089,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     const ord = driverModal;
     if (!ord || driverBusyRef.current) return;
     const extra = {};
-    if (ord.orderType === 'delivery') {
+    if (needsDriver(ord)) {
       const name = driverName.trim();
-      if (!name) return alert('اكتب اسم السواق');
+      if (!name) return alert('يرجى اختيار اسم السائق');
+      if (driverNames.length && !driverNames.includes(name)) return alert('اسم السائق غير موجود في القائمة — يرجى اختياره من القائمة أو إبلاغ المدير لإضافته');
       extra.driverName = name;
       try { localStorage.setItem('bahbahDrivers', JSON.stringify([name, ...readDrivers().filter(d => d !== name)].slice(0, 12))); } catch (e) {}
     }
@@ -1098,7 +1122,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     if (!window.confirm(`تأكيد: استلمت ${due} ج من السواق ${ord.driverName || ''}؟`)) return;
     await doFinish(ord);
   };
-  const knownDrivers = Array.from(new Set([...readDrivers(), ...orders.map(o => o.driverName).filter(Boolean)])).slice(0, 8);
+  const knownDrivers = driverNames.length ? driverNames : Array.from(new Set([...readDrivers(), ...orders.map(o => o.driverName).filter(Boolean)])).slice(0, 8);
 
   const startCancel = (ord) => {
     setCancelReason(''); setCancelPin('');
@@ -1680,24 +1704,29 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       {driverModal && (
         <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setDriverModal(null)}>
           <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج أوردر للتوصيل #${driverModal.orderId}` : `💳 تأكيد الدفع للأوردر #${driverModal.orderId}`}</h3>
+            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${driverModal.shiftReceiptNo || driverModal.orderId}` : needsDriver(driverModal) ? `🛵 إتمام طلب طلبات (توصيل المطعم) #${driverModal.shiftReceiptNo || driverModal.orderId}` : `💳 تأكيد الدفع للطلب #${driverModal.orderId}`}</h3>
             {!driverModal.paymentMethod && (
               <div className="space-y-2">
                 <p className="text-sm text-zinc-300 font-bold">اختار طريقة الدفع *</p>
                 <div className="grid grid-cols-3 gap-2">
-                  {[['cash', '💵 كاش'], ['visa', '💳 فيزا'], ['instapay', '📱 انستا باي'], ['wallet', '👛 محفظة']].map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
+                  {[['cash', '💵 نقدًا'], ['visa', '💳 بطاقة'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => driverModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
                 </div>
               </div>
             )}
-            {driverModal.orderType === 'delivery' && (
+            {needsDriver(driverModal) && (
               <div className="space-y-3">
-                <p className="text-sm text-zinc-300 font-bold">اسم السواق *</p>
+                <p className="text-sm text-zinc-300 font-bold">السائق *</p>
                 {knownDrivers.length > 0 && <div className="flex flex-wrap gap-2">{knownDrivers.map(d => <button key={d} type="button" onClick={() => setDriverName(d)} className={`px-4 py-2 rounded-xl text-sm font-bold border ${driverName === d ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-200 border-[#1F0A0E]'}`}>{d}</button>)}</div>}
-                <input autoFocus value={driverName} onChange={(e) => setDriverName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') confirmDriver(); }} placeholder="اكتب اسم السواق" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white" />
+                {driverNames.length === 0 && (
+                  <>
+                    <p className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها من تبويب الوردية. مؤقتًا اكتب الاسم:</p>
+                    <input autoFocus value={driverName} onChange={(e) => setDriverName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') confirmDriver(); }} placeholder="اسم السائق" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white" />
+                  </>
+                )}
               </div>
             )}
             <div className="flex gap-3">
-              <button type="button" onClick={confirmDriver} disabled={driverBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{driverModal.orderType === 'delivery' ? '✅ تأكيد خروج الأوردر' : '✅ تأكيد الدفع والتسليم'}</button>
+              <button type="button" onClick={confirmDriver} disabled={driverBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{driverModal.orderType === 'delivery' ? '✅ تأكيد خروج الطلب' : '✅ تأكيد الإتمام'}</button>
               <button type="button" onClick={() => setDriverModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
             </div>
           </div>

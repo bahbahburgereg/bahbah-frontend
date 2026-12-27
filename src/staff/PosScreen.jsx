@@ -46,6 +46,10 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [talabatNo, setTalabatNo] = useState('');
   const [talabatDelivery, setTalabatDelivery] = useState('talabat'); // talabat | own — توصيل طلبات ولا بتاعي
   const [talabatDriverFee, setTalabatDriverFee] = useState('60');
+  // السائق (اختياري وقت الإنشاء — المطبخ أولًا، وإلزامي عند الخروج/الإتمام)
+  const [driverName, setDriverName] = useState('');
+  const [driverNames, setDriverNames] = useState([]);
+  useEffect(() => { authFetch('/api/driver-names').then(r => r.json()).then(j => setDriverNames(Array.isArray(j.driverNames) ? j.driverNames : [])).catch(() => {}); }, []);
   const [talabatServiceFee, setTalabatServiceFee] = useState('');
   const [talabatDeliveryFee, setTalabatDeliveryFee] = useState('');
   const [discount, setDiscount] = useState(0);
@@ -93,6 +97,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     setTalabatNo(editOrder.talabatNo || '');
     setTalabatDelivery(editOrder.talabatDelivery === 'own' ? 'own' : 'talabat');
     setTalabatDriverFee(editOrder.talabatDriverFee ? String(editOrder.talabatDriverFee) : '60');
+    setDriverName(editOrder.driverName || '');
     setTalabatServiceFee(editOrder.talabatServiceFee ? String(editOrder.talabatServiceFee) : '');
     setTalabatDeliveryFee(editOrder.talabatDeliveryFee ? String(editOrder.talabatDeliveryFee) : '');
     const _dt = editOrder.discountType === 'amount' ? 'amount' : 'percent';
@@ -116,7 +121,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     clientRefRef.current = null;
     custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' };
     lookupPhoneRef.current = '';
-    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setShowCustModal(false); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup');
+    setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setDriverName(''); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); setShowCustModal(false); setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]); setOrderType('pickup');
   };
   const cancelEdit = () => {
     setCart(stashRef.current || []); stashRef.current = null; resetForm();
@@ -405,7 +410,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       const payload = {
         ...(isAdmin ? { orderType, deliveryFee: Number(manualFee !== '' ? manualFee : fee) || 0, talabatNo: talabatNo.trim(), talabatDelivery, talabatDriverFee: Number(talabatDriverFee) || 0, talabatServiceFee: Number(talabatServiceFee) || 0, talabatDeliveryFee: Number(talabatDeliveryFee) || 0, customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), status: editStatus } : {}),
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
-        paymentMethod: pay, orderNote: orderNote.trim(), discountType, discountPercent: discountType === 'amount' ? 0 : discount, discountAmount: discountType === 'amount' ? discount : undefined, discountReason: discountReason.trim(),
+        paymentMethod: pay, orderNote: orderNote.trim(), driverName: (orderType === 'delivery' || (orderType === 'talabat' && talabatDelivery === 'own')) ? driverName : undefined, discountType, discountPercent: discountType === 'amount' ? 0 : discount, discountAmount: discountType === 'amount' ? discount : undefined, discountReason: discountReason.trim(),
         items: cart.map(l => (l.keepIndex !== undefined
           ? { keepIndex: l.keepIndex, quantity: l.qty, notes: l.notes }
           : { itemId: l._id, name: l.name, quantity: l.qty, selections: Array.isArray(l.modifierSelections) ? l.modifierSelections : undefined, modifiers: l.modifiersInfo, notes: l.notes }))
@@ -464,7 +469,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       const payload = {
         clientRef: clientRefRef.current,
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
-        orderType, paymentMethod: pay, talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount, discountAmount: sendDiscountType === 'amount' ? sendDiscount : undefined,
+        orderType, paymentMethod: pay, driverName: (orderType === 'delivery' || tOwn) ? driverName : undefined, talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount, discountAmount: sendDiscountType === 'amount' ? sendDiscount : undefined,
         discountReason: sendDiscountReason, orderNote: orderNote.trim(),
         accountName: '', accountPhone: '',
         customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
@@ -488,7 +493,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         });
         const localOrder = {
           orderId: queued.tempNo, tempNo: queued.tempNo, clientUuid: queued.clientUuid,
-          source: 'pos', status: 'accepted', orderType, paymentMethod: pay,
+          source: 'pos', status: 'accepted', orderType, paymentMethod: pay, driverName: (orderType === 'delivery' || tOwn) ? driverName : undefined,
           ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
           talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount,
           discountAmount: effDiscountAmount, discountReason: sendDiscountReason, orderNote: orderNote.trim(),
@@ -500,7 +505,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         };
         onCreated(localOrder);
         setToast(`✅ اتسجل أوفلاين ${queued.tempNo} — هيترفع لوحده لما النت يرجع${queued.bridgeWarn ? ' ⚠️ البرنامج المحلي مش شغال، الأوردر محفوظ في المتصفح بس — شغّل start.bat' : ''}`);
-        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+        setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setDriverName(''); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
         setBusy(false);
         return;
       }
@@ -509,7 +514,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       const predictedNo = (Number(shift?.receiptSeq) || 0) + 1;
       const localOrder = {
         orderId: payload.clientRef || `local-${Date.now()}`, shiftReceiptNo: predictedNo,
-        source: 'pos', status: 'accepted', orderType, paymentMethod: pay,
+        source: 'pos', status: 'accepted', orderType, paymentMethod: pay, driverName: (orderType === 'delivery' || tOwn) ? driverName : undefined,
         ...(pay === 'split' ? { paymentSplit: splitRows.map((r) => ({ method: r.method, amount: Number(r.amount) })) } : {}),
         talabatNo: talabatNo.trim(), talabatDelivery: orderType === 'talabat' ? talabatDelivery : undefined, talabatDriverFee: tOwn ? Number(talabatDriverFee) || 0 : 0, talabatServiceFee: sendServiceFee, talabatDeliveryFee: sendDeliveryFee, discountType: sendDiscountType, discountPercent: sendDiscountType === 'amount' ? 0 : sendDiscount,
         discountAmount: effDiscountAmount, discountReason: sendDiscountReason, orderNote: orderNote.trim(),
@@ -520,7 +525,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       };
       onCreated(localOrder);
       setToast(`✅ أُرسل الطلب #${predictedNo} إلى المطبخ`);
-      setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
+      setCart([]); setDiscount(0); setDiscountType('percent'); setDiscountReason(''); setOrderNote(''); setShowNote(false); setTalabatNo(''); setTalabatDelivery('talabat'); setTalabatDriverFee('60'); setDriverName(''); setTalabatServiceFee(''); setTalabatDeliveryFee(''); setCustName(''); setCustPhone(''); setAddress(''); setManualFee(''); setLocUrl(''); setPhoneHint(null); custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' }; lookupPhoneRef.current = ''; setPay('cash'); setSplitRows([{ method: 'cash', amount: '' }, { method: 'instapay', amount: '' }]);
       setBusy(false);
       try {
         const res = await authFetch('/api/pos/orders', { method: 'POST', body: JSON.stringify(payload) });
@@ -710,6 +715,18 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                 </div>
               )}
               {editOrder && <p className="text-[11px] text-zinc-400 font-bold">بيانات العميل تُعدَّل من زر + في الأعلى{orderType === 'delivery' && editOrder.customerAddress ? ` — العنوان الحالي: ${editOrder.customerAddress}` : ''}</p>}
+              {(orderType === 'delivery' || (orderType === 'talabat' && talabatDelivery === 'own')) && (
+                <div className="space-y-1">
+                  <p className="text-xs text-zinc-400 font-black">السائق</p>
+                  {driverNames.length ? (
+                    <select value={driverName} onChange={(e) => setDriverName(e.target.value)} className={inp}>
+                      <option value="">يُختار عند الخروج</option>
+                      {driverName && !driverNames.includes(driverName) && <option value={driverName}>{driverName}</option>}
+                      {driverNames.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  ) : <p className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها من تبويب الوردية.</p>}
+                </div>
+              )}
             </div>
 
             {/* طريقة الدفع */}
@@ -845,6 +862,14 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                   <>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان <span className="text-red-400">*</span></p>
                       <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل" className={inp} /></div>
+                    <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">السائق</p>
+                      {driverNames.length ? (
+                        <select value={driverName} onChange={(e) => setDriverName(e.target.value)} className={inp}>
+                          <option value="">يُختار عند الإتمام</option>
+                          {driverName && !driverNames.includes(driverName) && <option value={driverName}>{driverName}</option>}
+                          {driverNames.map(n => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      ) : <p className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها.</p>}</div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">أجرة السائق (جنيه) <span className="text-red-400">*</span></p>
                       <input disabled={!!editOrder && !isAdmin} value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="60" className={inp} dir="ltr" inputMode="decimal" /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم الخدمة في الإيصال (ج)</p>
