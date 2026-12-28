@@ -46,7 +46,6 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const [talabatNo, setTalabatNo] = useState('');
   const [talabatDelivery, setTalabatDelivery] = useState('talabat'); // talabat | own — توصيل طلبات ولا بتاعي
   const [talabatDriverFee, setTalabatDriverFee] = useState('60');
-  // لا اختيار سائق في الكاشير — يُختار بضغطة واحدة من كارت الأوردر بعد إنشائه
   const [talabatServiceFee, setTalabatServiceFee] = useState('');
   const [talabatDeliveryFee, setTalabatDeliveryFee] = useState('');
   const [discount, setDiscount] = useState(0);

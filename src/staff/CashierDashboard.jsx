@@ -183,7 +183,6 @@ const ReportBody = ({ order }) => {
           {row('+ كاش المبيعات', money(pays.cash || 0))}
           {num(r.cashIn) > 0 && row('+ إيداعات', money(r.cashIn))}
           {num(r.cashOut) > 0 && row('- مصروفات وسحب', money(r.cashOut))}
-          {num(r.driverCash) > 0 && row('- أجرة التوصيل مع السواقين', money(r.driverCash))}
           <div className="rc-line" />
           {row('المتوقع في الدرج', money(expected), 'rc-big')}
           {hasCounted && row('اللي اتعدّ فعلاً', money(m.countedCash), 'rc-big')}
@@ -192,22 +191,10 @@ const ReportBody = ({ order }) => {
       )}
       {m.notes && (<div className="rc-shift-block"><div className="rc-note">ملاحظة: {m.notes}</div></div>)}
 
-      {(r.driverSettlements || []).length > 0 && (
-        <div className="rc-shift-block">
-          {section('محاسبات السائقين')}
-          {r.driverSettlements.map((d, i) => (
-            <div key={i}>
-              <div className="rc-row rc-small"><span>{d.driverName} ({d.by})</span><span>{num(d.net) > 0 ? `سلّم ${money(d.net)}` : num(d.net) < 0 ? `استلم ${money(-num(d.net))}` : 'الصافي صفر'}</span></div>
-              <div className="rc-row rc-small"><span>أوردرات {(d.orders || []).map((o) => `#${o.receiptNo || o.orderId}`).join('، ')}</span><span>نقدية {money(d.cashToReturn)}{num(d.alreadyReceived) > 0 ? ` + مستلم ${money(d.alreadyReceived)}` : ''} · أجور {money(d.feesOwed)}</span></div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {(r.movements || []).length > 0 && (
+      {(r.movements || []).filter((mv) => mv.type !== 'driver_settlement').length > 0 && (
         <div className="rc-shift-block">
           {section('حركات الدرج')}
-          {r.movements.map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'driver_settlement' ? '🛵' : mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{mv.type === 'driver_settlement' ? (num(mv.amount) > 0 ? `يُسلّم ${money(mv.amount)}` : num(mv.amount) < 0 ? `يستلم ${money(-num(mv.amount))}` : money(0)) : money(mv.amount)}</span></div>)}
+          {r.movements.filter((mv) => mv.type !== 'driver_settlement').map((mv, i) => <div key={i} className="rc-row rc-small"><span>{mv.type === 'in' ? '+' : '-'} {mv.reason} ({mv.by})</span><span>{money(mv.amount)}</span></div>)}
         </div>
       )}
 
@@ -418,7 +405,6 @@ ${RECEIPT_CSS}
           {order.customerPhone && order.customerPhone !== '-' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
           {isDelivery && <div>المنطقة: {order.area || order.zoneName || 'الشروق'}</div>}
           {(isDelivery || order.orderType === 'talabat') && order.customerAddress && order.customerAddress !== '-' && order.customerAddress !== 'استلام من الفرع' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
-          {(isDelivery || (order.orderType === 'talabat' && order.talabatDelivery === 'own')) && order.driverName && <div>السواق: {order.driverName}</div>}
           {isDelivery && mapUrl && (
             <div className="rc-center" style={{ margin: '6px 0' }}>
               <QrSvg value={mapUrl} mm={38} />
@@ -608,15 +594,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [stockSearch, setStockSearch] = useState('');
   const [stockLoading, setStockLoading] = useState(false);
 
-  const [driverModal, setDriverModal] = useState(null); // تأكيد الدفع فقط — السائق يُختار من كارت الأوردر
-  const [driverNames, setDriverNames] = useState([]);
-  const fetchDriverNames = async () => {
-    try {
-      const r = await authFetch('/api/driver-names');
-      const j = await r.json().catch(() => ({}));
-      if (r.ok && Array.isArray(j.driverNames)) setDriverNames(j.driverNames);
-    } catch (err) {}
-  };
+  const [paymentModal, setPaymentModal] = useState(null); // تأكيد طريقة الدفع فقط لو مش مسجلة
   const [completionPay, setCompletionPay] = useState('cash');
   const [cancelModal, setCancelModal] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -854,7 +832,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           return pend ? { ...o, ...pend } : o;
         });
         // ما نعيدش رسم الشاشة كل ثانيتين لو مفيش حاجة اتغيرت — ده كان بيعلّق الدوسات
-        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.etaMinutes || '', o.driverName || '', o.driverSettledAt || '']));
+        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.etaMinutes || '']));
         if (sig !== fetchOrders._sig) { fetchOrders._sig = sig; setOrders(merged); }
         handleAutoPrint(merged);
       }
@@ -976,7 +954,6 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
 
   useEffect(() => {
     if (!token) return;
-    fetchDriverNames();
     fetchOrders();
     if (isAdmin) fetchShifts();
     fetch(`${API_BASE}/api/zones`).then((r) => r.json()).then((d) => { if (Array.isArray(d)) setEtaZones(d); }).catch(() => {});
@@ -1062,87 +1039,59 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     }
   };
 
-  // إنهاء الأوردر: اسم السائق لا يوقف الإتمام أبدًا — يُختار بضغطة من الكارت.
-  // النافذة تظهر فقط لو طريقة الدفع غير مسجلة.
+  // إنهاء الأوردر: النافذة تظهر فقط لو طريقة الدفع غير مسجلة.
   const doFinish = async (ord, extra = {}) => {
     const ok = await updateOrderStatus(ord._id || ord.orderId, 'completed', extra);
     if (ok && autoPrint) requestPrint({ ...ord, ...extra }, 'customer');
     return ok;
   };
-  const needsDriver = (ord) => ord.orderType === 'delivery' || (ord.orderType === 'talabat' && ord.talabatDelivery === 'own');
   const finishOrder = (ord) => {
     const miss = missingCustomerData(ord);
     if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
     if (!ord.paymentMethod) {
       setCompletionPay('');
-      setDriverModal(ord);
+      setPaymentModal(ord);
       return;
     }
-    // توصيل نقدي: يخرج مع السائق ويبقى مفتوحًا حتى تأكيد استلام النقدية
+    // توصيل نقدي: يخرج للتوصيل ويبقى مفتوحًا حتى تأكيد استلام النقدية
     if (ord.orderType === 'delivery' && cashPartOf(ord) > 0 && !ord.outForDeliveryAt) {
       updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, {});
       return;
     }
     doFinish(ord);
   };
-  // تعيين/تغيير السائق بضغطة واحدة من الكارت — متفائل: يظهر فورًا والحفظ وراه
-  const assignDriver = async (ord, name) => {
-    if ((ord.driverName || '') === name) return;
-    const key = String(ord._id || ord.orderId);
-    const prevName = ord.driverName || '';
-    const patchLocal = (driverName) => {
-      setOrders((list) => list.map((o) => String(o._id || o.orderId) === key ? { ...o, driverName } : o));
-      const patchDays = (days) => Array.isArray(days) ? days.map((d) => ({ ...d, orders: (d.orders || []).map((o) => String(o._id || o.orderId) === key ? { ...o, driverName } : o) })) : days;
-      setArchiveDays(patchDays);
-      setArchiveSearchDays(patchDays);
-    };
-    pendingStatusRef.current.set(key, { ...(pendingStatusRef.current.get(key) || {}), driverName: name });
-    patchLocal(name);
-    try {
-      const r = await authFetch(`/api/orders/${ord._id || ord.orderId}/driver`, { method: 'PATCH', body: JSON.stringify({ driverName: name }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'حصل خطأ، لم يُحفظ اسم السائق');
-      setTimeout(() => { const p = pendingStatusRef.current.get(key); if (p && p.driverName === name) { delete p.driverName; if (!Object.keys(p).length) pendingStatusRef.current.delete(key); } }, 5000);
-    } catch (e) {
-      pendingStatusRef.current.delete(key);
-      patchLocal(prevName);
-      alert(e.message || 'تعذر الاتصال بالسيرفر، جرّب تاني');
-      fetchOrders();
-    }
-  };
-  const driverBusyRef = useRef(false);
-  const [driverBusy, setDriverBusy] = useState(false);
-  const confirmDriver = async () => {
-    const ord = driverModal;
-    if (!ord || driverBusyRef.current) return;
+  const paymentBusyRef = useRef(false);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const confirmPayment = async () => {
+    const ord = paymentModal;
+    if (!ord || paymentBusyRef.current) return;
     const extra = {};
     if (!ord.paymentMethod) {
       if (!['cash', 'visa', 'instapay', 'wallet'].includes(completionPay)) return alert('اختار طريقة الدفع قبل تأكيد التسليم');
       extra.paymentMethod = completionPay;
     }
-    driverBusyRef.current = true;
-    setDriverBusy(true);
+    paymentBusyRef.current = true;
+    setPaymentBusy(true);
     try {
-      setDriverModal(null);
-      // دليفيري كاش: الأوردر يفضل مفتوح لحد ما الكاشير يؤكد استلام النقدية من السواق
+      setPaymentModal(null);
+      // دليفيري كاش: الأوردر يفضل مفتوح لحد ما الكاشير يؤكد استلام النقدية
       if (ord.orderType === 'delivery' && (ord.paymentMethod ? cashPartOf(ord) > 0 : extra.paymentMethod === 'cash')) {
         await updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, { paymentMethod: extra.paymentMethod });
         return;
       }
       await doFinish(ord, extra);
     } finally {
-      driverBusyRef.current = false;
-      setDriverBusy(false);
+      paymentBusyRef.current = false;
+      setPaymentBusy(false);
     }
   };
-  const receiveDriverCash = async (ord) => {
+  const receiveCash = async (ord) => {
     const miss = missingCustomerData(ord);
     if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
     const due = Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0));
-    if (!window.confirm(`تأكيد: استلمت ${due} ج من السواق ${ord.driverName || ''}؟`)) return;
+    if (!window.confirm(`تأكيد: استلمت ${due} ج نقدية الأوردر؟`)) return;
     await doFinish(ord);
   };
-  const knownDrivers = driverNames; // أسماء السائقين من إعدادات المدير فقط
 
   const startCancel = (ord) => {
     setCancelReason(''); setCancelPin('');
@@ -1391,18 +1340,6 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.area || ord.zoneName || 'الشروق'})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
           {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
           {ord.source !== 'pos' && <p>🔗 <span className="text-zinc-300 text-xs">المصدر: {ord.attribution?.source || '—'}</span></p>}
-          {needsDriver(ord) && ord.status !== 'cancelled' && !ord.driverSettledAt && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-zinc-400 text-xs font-black">🛵 السائق:</span>
-              {knownDrivers.length === 0 && <span className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها من تبويب الوردية</span>}
-              {[...knownDrivers, ...(ord.driverName && !knownDrivers.includes(ord.driverName) ? [ord.driverName] : [])].map((d) => (
-                <button key={d} type="button" onClick={() => assignDriver(ord, d)} className={`px-3 py-1.5 rounded-full text-xs font-black border transition ${ord.driverName === d ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{d}</button>
-              ))}
-              {ord.driverName && <button type="button" title="إلغاء تعيين السائق" onClick={() => assignDriver(ord, '')} className="px-2 py-1.5 rounded-full text-xs font-black bg-zinc-800 text-zinc-300 border border-[#1F0A0E]">✕</button>}
-              {!ord.driverName && knownDrivers.length > 0 && <span className="text-[11px] text-zinc-500 font-bold">اضغط الاسم (اختياري، لا يوقف الأوردر)</span>}
-            </div>
-          )}
-          {needsDriver(ord) && ord.driverSettledAt && ord.driverName && <p>🛵 <span className="text-zinc-300 text-xs">السائق: {ord.driverName} · تم تصفير الحساب</span></p>}
           {ord.status === 'cancelled' && <p>✖ <span className="text-red-400 text-xs">سبب الإلغاء: {ord.cancelReason} ({ord.cancelledBy})</span></p>}
           {ord.orderType === 'delivery' && <p>📍 {ord.addressLabel && <span className="text-[#FFB800] text-xs font-bold">{ord.addressLabel === 'بيت' ? '🏠 بيت' : ord.addressLabel === 'شغل' ? '💼 شغل' : ord.addressLabel} — </span>}<span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
           {ord.orderType === 'delivery' && orderMapUrl(ord) && (
@@ -1476,7 +1413,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             <button disabled={actingKey === `${ord._id || ord.orderId}::preparing`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'preparing')} className="flex-1 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">👨‍🍳 ابدأ التحضير</button>
           )}
           {(ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt && (
-            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveDriverCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
+            <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => receiveCash(ord)} className="flex-1 bg-orange-600 hover:bg-orange-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 rounded-xl text-sm font-black transition shadow-lg animate-pulse">💵 استلمت النقدية من السواق ({Math.max(0, cashPartOf(ord) - (Number(ord.deliveryFee) || 0))} ج)</button>
           )}
           {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType === 'delivery' && (
             <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">🛵 جاهز وتم التسليم</button>
@@ -1733,21 +1670,21 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <ChatStaffPanel authFetch={authFetch} conversations={chatConvs} refreshConversations={fetchChatConvs} />
       )}
 
-      {driverModal && (
-        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setDriverModal(null)}>
+      {paymentModal && (
+        <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setPaymentModal(null)}>
           <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${driverModal.shiftReceiptNo || driverModal.orderId}` : `💳 تأكيد الدفع للطلب #${driverModal.shiftReceiptNo || driverModal.orderId}`}</h3>
-            {!driverModal.paymentMethod && (
+            <h3 className="text-xl font-black text-[#FFB800]">{paymentModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${paymentModal.shiftReceiptNo || paymentModal.orderId}` : `💳 تأكيد الدفع للطلب #${paymentModal.shiftReceiptNo || paymentModal.orderId}`}</h3>
+            {!paymentModal.paymentMethod && (
               <div className="space-y-2">
                 <p className="text-sm text-zinc-300 font-bold">اختار طريقة الدفع *</p>
                 <div className="grid grid-cols-3 gap-2">
-                  {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => driverModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
+                  {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => paymentModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
                 </div>
               </div>
             )}
             <div className="flex gap-3">
-              <button type="button" onClick={confirmDriver} disabled={driverBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{driverModal.orderType === 'delivery' ? '✅ تأكيد خروج الطلب' : '✅ تأكيد الإتمام'}</button>
-              <button type="button" onClick={() => setDriverModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
+              <button type="button" onClick={confirmPayment} disabled={paymentBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{paymentModal.orderType === 'delivery' ? '✅ تأكيد خروج الطلب' : '✅ تأكيد الإتمام'}</button>
+              <button type="button" onClick={() => setPaymentModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
             </div>
           </div>
         </div>
