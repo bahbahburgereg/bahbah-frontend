@@ -391,7 +391,7 @@ ${RECEIPT_CSS}
         <>
           <div className="rc-center rc-big">🍳 أوردر المطبخ{order.editedAt ? ' — ✏️ معدّل' : ''}</div>
           <div className="rc-kid" dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
-          {order.shiftReceiptNo && <div className="rc-center rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          {(order.shiftReceiptNo || (order.orderType === 'talabat' && order.talabatNo)) && <div className="rc-center rc-small">{order.shiftReceiptNo ? `رقم النظام: #${order.orderId}` : ''}{order.orderType === 'talabat' && order.talabatNo ? `${order.shiftReceiptNo ? ' | ' : ''}رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row rc-big"><span>{typeLabel(order)}</span><span>{timeText}</span></div>
           <div className="rc-line" />
           {items.map((it, i) => (
@@ -409,16 +409,16 @@ ${RECEIPT_CSS}
           <div className="rc-center"><h1 className="rc-title">{RESTAURANT_NAME}</h1><p className="rc-sub">📞 {RESTAURANT_PHONE}</p></div>
           <div className="rc-line" />
           <div className="rc-row rc-big"><span>رقم الإيصال</span><span dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</span></div>
-          {order.shiftReceiptNo && <div className="rc-small">رقم النظام: #{order.orderId}{order.orderType === 'talabat' && order.talabatNo ? ` | رقم طلبات: ${order.talabatNo}` : ''}</div>}
+          {(order.shiftReceiptNo || (order.orderType === 'talabat' && order.talabatNo)) && <div className="rc-small">{order.shiftReceiptNo ? `رقم النظام: #${order.orderId}` : ''}{order.orderType === 'talabat' && order.talabatNo ? `${order.shiftReceiptNo ? ' | ' : ''}رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row"><span>التاريخ: {dateText}</span><span>الوقت: {timeText}</span></div>
           {cashierName && <div className="rc-row"><span>الكاشير: {cashierName}</span></div>}
           <div className="rc-line" />
           <div className="rc-big">{typeLabel(order)}</div>
-          {order.orderType !== 'talabat' && order.customerName && order.customerName !== '-' && <div>الاسم: {order.customerName}</div>}
-          {order.orderType !== 'talabat' && order.customerPhone && order.customerPhone !== '-' && <div>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
+          {order.customerName && order.customerName !== '-' && order.customerName !== 'طلبات' && <div>الاسم: {order.customerName}</div>}
+          {order.customerPhone && order.customerPhone !== '-' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
           {isDelivery && <div>المنطقة: {order.area || order.zoneName || 'الشروق'}</div>}
-          {isDelivery && order.customerAddress && <div>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
-          {isDelivery && order.driverName && <div>السواق: {order.driverName}</div>}
+          {(isDelivery || order.orderType === 'talabat') && order.customerAddress && order.customerAddress !== '-' && order.customerAddress !== 'استلام من الفرع' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
+          {(isDelivery || (order.orderType === 'talabat' && order.talabatDelivery === 'own')) && order.driverName && <div>السواق: {order.driverName}</div>}
           {isDelivery && mapUrl && (
             <div className="rc-center" style={{ margin: '6px 0' }}>
               <QrSvg value={mapUrl} mm={38} />
@@ -608,8 +608,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [stockSearch, setStockSearch] = useState('');
   const [stockLoading, setStockLoading] = useState(false);
 
-  const [driverModal, setDriverModal] = useState(null);
-  const [driverName, setDriverName] = useState('');
+  const [driverModal, setDriverModal] = useState(null); // تأكيد الدفع فقط — السائق يُختار من كارت الأوردر
   const [driverNames, setDriverNames] = useState([]);
   const fetchDriverNames = async () => {
     try {
@@ -855,7 +854,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           return pend ? { ...o, ...pend } : o;
         });
         // ما نعيدش رسم الشاشة كل ثانيتين لو مفيش حاجة اتغيرت — ده كان بيعلّق الدوسات
-        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.etaMinutes || '']));
+        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.etaMinutes || '', o.driverName || '', o.driverSettledAt || '']));
         if (sig !== fetchOrders._sig) { fetchOrders._sig = sig; setOrders(merged); }
         handleAutoPrint(merged);
       }
@@ -1063,7 +1062,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     }
   };
 
-  // إنهاء الأوردر: الدليفيري بيسأل عن اسم السواق الأول
+  // إنهاء الأوردر: اسم السائق لا يوقف الإتمام أبدًا — يُختار بضغطة من الكارت.
+  // النافذة تظهر فقط لو طريقة الدفع غير مسجلة.
   const doFinish = async (ord, extra = {}) => {
     const ok = await updateOrderStatus(ord._id || ord.orderId, 'completed', extra);
     if (ok && autoPrint) requestPrint({ ...ord, ...extra }, 'customer');
@@ -1073,29 +1073,49 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const finishOrder = (ord) => {
     const miss = missingCustomerData(ord);
     if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
-    if (needsDriver(ord) || !ord.paymentMethod) {
-      setDriverName(ord.driverName || '');
-      setCompletionPay(ord.paymentMethod || '');
-      fetchDriverNames();
+    if (!ord.paymentMethod) {
+      setCompletionPay('');
       setDriverModal(ord);
+      return;
+    }
+    // توصيل نقدي: يخرج مع السائق ويبقى مفتوحًا حتى تأكيد استلام النقدية
+    if (ord.orderType === 'delivery' && cashPartOf(ord) > 0 && !ord.outForDeliveryAt) {
+      updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, {});
       return;
     }
     doFinish(ord);
   };
-  const readDrivers = () => { try { const a = JSON.parse(localStorage.getItem('bahbahDrivers')); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  // تعيين/تغيير السائق بضغطة واحدة من الكارت — متفائل: يظهر فورًا والحفظ وراه
+  const assignDriver = async (ord, name) => {
+    if ((ord.driverName || '') === name) return;
+    const key = String(ord._id || ord.orderId);
+    const prevName = ord.driverName || '';
+    const patchLocal = (driverName) => {
+      setOrders((list) => list.map((o) => String(o._id || o.orderId) === key ? { ...o, driverName } : o));
+      const patchDays = (days) => Array.isArray(days) ? days.map((d) => ({ ...d, orders: (d.orders || []).map((o) => String(o._id || o.orderId) === key ? { ...o, driverName } : o) })) : days;
+      setArchiveDays(patchDays);
+      setArchiveSearchDays(patchDays);
+    };
+    pendingStatusRef.current.set(key, { ...(pendingStatusRef.current.get(key) || {}), driverName: name });
+    patchLocal(name);
+    try {
+      const r = await authFetch(`/api/orders/${ord._id || ord.orderId}/driver`, { method: 'PATCH', body: JSON.stringify({ driverName: name }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'حصل خطأ، لم يُحفظ اسم السائق');
+      setTimeout(() => { const p = pendingStatusRef.current.get(key); if (p && p.driverName === name) { delete p.driverName; if (!Object.keys(p).length) pendingStatusRef.current.delete(key); } }, 5000);
+    } catch (e) {
+      pendingStatusRef.current.delete(key);
+      patchLocal(prevName);
+      alert(e.message || 'تعذر الاتصال بالسيرفر، جرّب تاني');
+      fetchOrders();
+    }
+  };
   const driverBusyRef = useRef(false);
   const [driverBusy, setDriverBusy] = useState(false);
   const confirmDriver = async () => {
     const ord = driverModal;
     if (!ord || driverBusyRef.current) return;
     const extra = {};
-    if (needsDriver(ord)) {
-      const name = driverName.trim();
-      if (!name) return alert('يرجى اختيار اسم السائق');
-      if (driverNames.length && !driverNames.includes(name)) return alert('اسم السائق غير موجود في القائمة — يرجى اختياره من القائمة أو إبلاغ المدير لإضافته');
-      extra.driverName = name;
-      try { localStorage.setItem('bahbahDrivers', JSON.stringify([name, ...readDrivers().filter(d => d !== name)].slice(0, 12))); } catch (e) {}
-    }
     if (!ord.paymentMethod) {
       if (!['cash', 'visa', 'instapay', 'wallet'].includes(completionPay)) return alert('اختار طريقة الدفع قبل تأكيد التسليم');
       extra.paymentMethod = completionPay;
@@ -1106,7 +1126,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       setDriverModal(null);
       // دليفيري كاش: الأوردر يفضل مفتوح لحد ما الكاشير يؤكد استلام النقدية من السواق
       if (ord.orderType === 'delivery' && (ord.paymentMethod ? cashPartOf(ord) > 0 : extra.paymentMethod === 'cash')) {
-        await updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, { driverName: extra.driverName, paymentMethod: extra.paymentMethod });
+        await updateOrderStatus(`${ord._id || ord.orderId}/out-for-delivery`, null, { paymentMethod: extra.paymentMethod });
         return;
       }
       await doFinish(ord, extra);
@@ -1122,7 +1142,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     if (!window.confirm(`تأكيد: استلمت ${due} ج من السواق ${ord.driverName || ''}؟`)) return;
     await doFinish(ord);
   };
-  const knownDrivers = driverNames.length ? driverNames : Array.from(new Set([...readDrivers(), ...orders.map(o => o.driverName).filter(Boolean)])).slice(0, 8);
+  const knownDrivers = driverNames; // أسماء السائقين من إعدادات المدير فقط
 
   const startCancel = (ord) => {
     setCancelReason(''); setCancelPin('');
@@ -1204,7 +1224,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         const cur = custModalRef.current;
         if (!cur || normalizePhoneDigits(cur.phone) !== phone) return;
         const auto = custAutoRef.current;
-        const needsAddress = cur.ord.orderType === 'delivery' || (cur.ord.orderType === 'talabat' && cur.ord.talabatDelivery === 'own');
+        const needsAddress = cur.ord.orderType === 'delivery' || cur.ord.orderType === 'talabat';
         if (!d || !d.known || (!String(d.name || '').trim() && !String(d.address || '').trim())) {
           setCustSavedHint(false);
           const patch = {};
@@ -1356,7 +1376,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     <div key={ord._id || ord.orderId} className={`bg-[#100609] border rounded-2xl p-5 shadow-xl flex flex-col justify-between ${ord.status === 'cancelled' && ord.cancelledAfterPrint ? 'border-red-500 border-2 bg-red-950/30' : ord.status === 'cancelled' ? 'border-zinc-700 opacity-70' : ord.status === 'completed' ? 'border-[#1F0A0E]' : ['accepted', 'preparing', 'ready'].includes(ord.status) ? 'border-yellow-500/60' : 'border-red-500 animate-pulse'}`}>
       <div>
         <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
-          <span className="font-black text-[#FFB800] text-lg">#{ord.shiftReceiptNo || ord.orderId}</span>
+          <span className="font-black text-[#FFB800] text-lg" dir="ltr">#{ord.shiftReceiptNo || ord.orderId || ord.talabatNo || ord.tempNo || ord._id || '—'}</span>
           <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${ord.status === 'cancelled' ? 'bg-zinc-700 text-zinc-300' : ord.status === 'completed' ? 'bg-green-500/20 text-green-400' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? 'bg-orange-500/30 text-orange-300' : ord.status === 'preparing' ? 'bg-yellow-500/20 text-yellow-400' : ord.status === 'ready' ? 'bg-green-500/20 text-green-400' : ord.status === 'accepted' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-red-500/20 text-red-400'}`}>
             {ord.status === 'cancelled' && ord.cancelledAfterPrint ? '⚠️ ملغي بعد الطباعة' : ord.status === 'cancelled' ? 'ملغي ✖' : ord.status === 'completed' ? 'مكتمل ✅' : (ord.status === 'accepted' || ord.status === 'preparing') && ord.outForDeliveryAt ? '🛵 مع السواق — مستني النقدية' : ord.status === 'preparing' ? 'قيد التحضير 👨‍🍳' : ord.status === 'ready' ? '📦 جاهز للاستلام' : ord.status === 'accepted' ? 'تم القبول ✅' : 'جديد 🔔'}
           </span>
@@ -1366,11 +1386,23 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <div className="text-sm space-y-1 mb-4 text-zinc-300">
           {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
           {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
-          {ord.orderType === 'talabat' && ord.talabatDelivery === 'own' && ord.customerAddress && <p>📍 <span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
+          {ord.orderType === 'talabat' && ord.talabatNo && <p>🛍️ <span className="text-zinc-300 text-xs">رقم طلبات: <strong className="text-white">{ord.talabatNo}</strong></span></p>}
+          {ord.orderType === 'talabat' && ord.customerAddress && ord.customerAddress !== '-' && ord.customerAddress !== 'استلام من الفرع' && <p>📍 <span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
           <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.area || ord.zoneName || 'الشروق'})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
           {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
           {ord.source !== 'pos' && <p>🔗 <span className="text-zinc-300 text-xs">المصدر: {ord.attribution?.source || '—'}</span></p>}
-          {ord.driverName && <p>🛵 <span className="text-zinc-300 text-xs">السواق: {ord.driverName}</span></p>}
+          {needsDriver(ord) && ord.status !== 'cancelled' && !ord.driverSettledAt && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-zinc-400 text-xs font-black">🛵 السائق:</span>
+              {knownDrivers.length === 0 && <span className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها من تبويب الوردية</span>}
+              {[...knownDrivers, ...(ord.driverName && !knownDrivers.includes(ord.driverName) ? [ord.driverName] : [])].map((d) => (
+                <button key={d} type="button" onClick={() => assignDriver(ord, d)} className={`px-3 py-1.5 rounded-full text-xs font-black border transition ${ord.driverName === d ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E] hover:border-[#FF4500]'}`}>{d}</button>
+              ))}
+              {ord.driverName && <button type="button" title="إلغاء تعيين السائق" onClick={() => assignDriver(ord, '')} className="px-2 py-1.5 rounded-full text-xs font-black bg-zinc-800 text-zinc-300 border border-[#1F0A0E]">✕</button>}
+              {!ord.driverName && knownDrivers.length > 0 && <span className="text-[11px] text-zinc-500 font-bold">اضغط الاسم (اختياري، لا يوقف الأوردر)</span>}
+            </div>
+          )}
+          {needsDriver(ord) && ord.driverSettledAt && ord.driverName && <p>🛵 <span className="text-zinc-300 text-xs">السائق: {ord.driverName} · تم تصفير الحساب</span></p>}
           {ord.status === 'cancelled' && <p>✖ <span className="text-red-400 text-xs">سبب الإلغاء: {ord.cancelReason} ({ord.cancelledBy})</span></p>}
           {ord.orderType === 'delivery' && <p>📍 {ord.addressLabel && <span className="text-[#FFB800] text-xs font-bold">{ord.addressLabel === 'بيت' ? '🏠 بيت' : ord.addressLabel === 'شغل' ? '💼 شغل' : ord.addressLabel} — </span>}<span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
           {ord.orderType === 'delivery' && orderMapUrl(ord) && (
@@ -1704,25 +1736,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       {driverModal && (
         <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setDriverModal(null)}>
           <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${driverModal.shiftReceiptNo || driverModal.orderId}` : needsDriver(driverModal) ? `🛵 إتمام طلب طلبات (توصيل المطعم) #${driverModal.shiftReceiptNo || driverModal.orderId}` : `💳 تأكيد الدفع للطلب #${driverModal.orderId}`}</h3>
+            <h3 className="text-xl font-black text-[#FFB800]">{driverModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${driverModal.shiftReceiptNo || driverModal.orderId}` : `💳 تأكيد الدفع للطلب #${driverModal.shiftReceiptNo || driverModal.orderId}`}</h3>
             {!driverModal.paymentMethod && (
               <div className="space-y-2">
                 <p className="text-sm text-zinc-300 font-bold">اختار طريقة الدفع *</p>
                 <div className="grid grid-cols-3 gap-2">
-                  {[['cash', '💵 نقدًا'], ['visa', '💳 بطاقة'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => driverModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
+                  {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => driverModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => <button key={key} type="button" onClick={() => setCompletionPay(key)} className={`py-3 rounded-xl text-xs font-black border ${completionPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>)}
                 </div>
-              </div>
-            )}
-            {needsDriver(driverModal) && (
-              <div className="space-y-3">
-                <p className="text-sm text-zinc-300 font-bold">السائق *</p>
-                {knownDrivers.length > 0 && <div className="flex flex-wrap gap-2">{knownDrivers.map(d => <button key={d} type="button" onClick={() => setDriverName(d)} className={`px-4 py-2 rounded-xl text-sm font-bold border ${driverName === d ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-200 border-[#1F0A0E]'}`}>{d}</button>)}</div>}
-                {driverNames.length === 0 && (
-                  <>
-                    <p className="text-[11px] text-orange-300 font-bold">لا توجد أسماء سائقين مسجلة بعد — يرجى إبلاغ المدير لإضافتها من تبويب الوردية. مؤقتًا اكتب الاسم:</p>
-                    <input autoFocus value={driverName} onChange={(e) => setDriverName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') confirmDriver(); }} placeholder="اسم السائق" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-4 py-3 text-white" />
-                  </>
-                )}
               </div>
             )}
             <div className="flex gap-3">
@@ -1796,8 +1816,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
               <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
                 <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
             )}
-            {(custModal.ord.orderType === 'delivery' || (custModal.ord.orderType === 'talabat' && custModal.ord.talabatDelivery === 'own')) && (
-              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} <span className="text-red-400">*</span></p>
+            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat') && (
+              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} {(custModal.ord.orderType === 'delivery' || custModal.ord.talabatDelivery === 'own') ? <span className="text-red-400">*</span> : <span className="text-zinc-500">(اختياري — يطبع على الإيصال لو اتكتب)</span>}</p>
                 <input value={custModal.address} onChange={(e) => setCustModal({ ...custModal, address: e.target.value })} placeholder="العنوان بالتفصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
             )}
             {custModal.ord.orderType === 'delivery' && (
