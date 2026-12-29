@@ -404,6 +404,7 @@ ${RECEIPT_CSS}
           <div className="rc-kid" dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
           {(order.shiftReceiptNo || (order.orderType === 'talabat' && order.talabatNo)) && <div className="rc-center rc-small">{order.shiftReceiptNo ? `رقم النظام: #${order.orderId}` : ''}{order.orderType === 'talabat' && order.talabatNo ? `${order.shiftReceiptNo ? ' | ' : ''}رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row rc-big"><span>{typeLabel(order)}</span><span>{timeText}</span></div>
+          {order.deliveryDriverName && <div className="rc-big">🛵 السائق: {order.deliveryDriverName}</div>}
           <div className="rc-line" />
           {items.map((it, i) => (
             <div key={i} className="rc-kitem">
@@ -429,6 +430,7 @@ ${RECEIPT_CSS}
           {order.customerPhone && order.customerPhone !== '-' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>التليفون: <span dir="ltr">{order.customerPhone}</span></div>}
           {isDelivery && <div>المنطقة: {order.area || order.zoneName || 'الشروق'}</div>}
           {(isDelivery || order.orderType === 'talabat') && order.customerAddress && order.customerAddress !== '-' && order.customerAddress !== 'استلام من الفرع' && <div className={order.orderType === 'talabat' ? 'rc-big' : undefined}>العنوان{order.addressLabel ? ` (${order.addressLabel})` : ''}: {order.customerAddress}</div>}
+          {order.deliveryDriverName && <div className="rc-big">🛵 السائق: {order.deliveryDriverName}</div>}
           {isDelivery && mapUrl && (
             <div className="rc-center" style={{ margin: '6px 0' }}>
               <QrSvg value={mapUrl} mm={38} />
@@ -1450,6 +1452,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <div className="text-sm space-y-1 mb-4 text-zinc-300">
           {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
           {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
+          {ord.deliveryDriverName && <p>🛵 السائق: <strong className="text-white">{ord.deliveryDriverName}</strong></p>}
           {ord.orderType === 'talabat' && ord.talabatNo && <p>🛍️ <span className="text-zinc-300 text-xs">رقم طلبات: <strong className="text-white">{ord.talabatNo}</strong></span></p>}
           {ord.orderType === 'talabat' && <p className="text-xs font-black text-zinc-300">{ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم — يخرج مع السائق إلى تبويب التوصيل' : '🛵 توصيل طلبات — يُتمَّ مباشرة إلى الأرشيف'}</p>}
           {ord.orderType === 'talabat' && ord.customerAddress && ord.customerAddress !== '-' && ord.customerAddress !== 'استلام من الفرع' && <p>📍 <span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
@@ -1674,7 +1677,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                       <span className={`font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-[#FFB800]'}`}>#{ord.shiftReceiptNo || ord.orderId}</span>
                       <span className="flex-1 min-w-0">
                         <span className="block font-bold text-white text-sm truncate">{typeLabel(ord)}{custName ? ` — ${custName}` : ''}</span>
-                        <span className="block text-zinc-400 text-xs truncate">{dayTime(ord.completedAt || ord.cancelledAt || ord.createdAt)}{custPhone ? <> · <span dir="ltr">{custPhone}</span></> : ''}</span>
+                        <span className="block text-zinc-400 text-xs truncate">{dayTime(ord.completedAt || ord.cancelledAt || ord.createdAt)}{custPhone ? <> · <span dir="ltr">{custPhone}</span></> : ''}{ord.deliveryDriverName ? ` · 🛵 السائق: ${ord.deliveryDriverName}` : ''}</span>
                       </span>
                       <span className={`shrink-0 text-[11px] px-2.5 py-1 rounded-full font-black ${cancelled ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'}`}>{cancelled ? 'ملغي' : 'مكتمل'}</span>
                       <span className={`shrink-0 font-black whitespace-nowrap ${cancelled ? 'text-red-400' : 'text-white'}`}>{ord.grandTotal} ج</span>
