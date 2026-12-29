@@ -85,7 +85,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     stashRef.current = cart;
     setCart((editOrder.items || []).map((it, i) => ({
       key: `edit|${i}`, _id: it.itemId, name: it.name, unit: Number(it.price) || 0, qty: Number(it.quantity) || 1,
-      modifiersInfo: it.modifiers || [], modifierSelections: undefined, notes: it.notes || '', keepIndex: i
+      modifiersInfo: it.modifiers || [], originalModifiersInfo: it.modifiers || [], originalUnit: Number(it.price) || 0, modifierSelections: undefined, notes: it.notes || '', keepIndex: i
     })));
     setOrderType(editOrder.orderType === 'delivery' ? 'delivery' : editOrder.orderType === 'talabat' ? 'talabat' : 'pickup');
     setPay(editOrder.paymentMethod || 'cash');
@@ -107,6 +107,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     setLocUrl(editOrder.locationUrl || '');
     setEditStatus(editOrder.status || 'accepted');
     setManualFee(editOrder.deliveryFee ? String(editOrder.deliveryFee) : '');
+    setZoneId('');
     setPhoneHint(null);
     custAutoRef.current = { name: '', address: '', locUrl: '', zoneId: '' };
     lookupPhoneRef.current = '';
@@ -165,12 +166,31 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   useEffect(() => {
     if (!items.length) return;
     setCart((current) => current.map((line) => {
-      if (line.keepIndex !== undefined) return line;
+      // عند تغيير نوع الطلب بين طلبات وغيرها تُعاد أسعار الأصناف الأصلية
+      // بأسعار القناة الجديدة؛ دون تغيير القناة تبقى بأسعارها وقت الإنشاء.
+      if (line.keepIndex !== undefined && ((orderType === 'talabat') === (editOrder?.orderType === 'talabat'))) return { ...line, unit: line.originalUnit ?? line.unit, modifiersInfo: line.originalModifiersInfo || line.modifiersInfo };
       const item = items.find((candidate) => String(candidate._id) === String(line._id));
       if (!item) return line;
       const groups = posGroupsOf(item);
       let unit = Number(item.price) > 0 ? Number(item.price) : 0;
       const info = [];
+      if (line.keepIndex !== undefined) {
+        for (const modifier of (line.modifiersInfo || [])) {
+          const text = String(modifier || '').trim();
+          const colon = text.indexOf(':');
+          if (colon < 0) continue;
+          const groupName = text.slice(0, colon).trim();
+          const optionName = text.slice(colon + 1).replace(/\s*\(\s*\+?\s*\d+(?:\.\d+)?\s*ج\s*\)\s*$/, '').trim();
+          let group = groups.find((g) => String(g.name || '').trim() === groupName);
+          if (!group) group = groups.find((g) => (g.options || []).some((o) => String(o.name || '').trim() === optionName));
+          const option = group && (group.options || []).find((o) => String(o.name || '').trim() === optionName);
+          if (!option) continue;
+          const optionPrice = Number(option.price) || 0;
+          unit += optionPrice;
+          info.push(`${group.name}: ${option.name}${optionPrice > 0 ? ` (+${optionPrice} ج)` : ''}`);
+        }
+        return { ...line, unit, modifiersInfo: info.length ? info : (line.modifiersInfo || []) };
+      }
       for (const selection of (Array.isArray(line.modifierSelections) ? line.modifierSelections : [])) {
         const gi = Number(selection.groupIndex);
         if (!Number.isInteger(gi) || gi < 0 || gi >= groups.length) continue;
@@ -184,7 +204,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       }
       return { ...line, unit, modifiersInfo: info.length ? info : (line.modifiersInfo || []) };
     }));
-  }, [items]);
+  }, [items, orderType, editOrder?.orderType]);
 
   useEffect(() => {
     if (editOrder) return;
@@ -260,7 +280,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const itemsTotal = cart.reduce((s, l) => s + l.unit * l.qty, 0);
   const discountAmount = discountType === 'amount' ? Math.min(Math.max(0, Math.round((Number(discount) || 0) * 100) / 100), itemsTotal) : Math.round(itemsTotal * discount / 100);
   const zone = zones.find(z => z._id === zoneId);
-  const fee = editOrder ? (Number(editOrder.deliveryFee) || 0) : (orderType === 'delivery' ? (zone ? Number(zone.fee) || 0 : Number(manualFee) || 0) : 0);
+  const fee = orderType === 'delivery' ? (zone ? Number(zone.fee) || 0 : (manualFee !== '' ? Number(manualFee) || 0 : (editOrder ? Number(editOrder.deliveryFee) || 0 : 0))) : 0;
   // توصيل طلبات: الإجمالي هو سعر الأصناف بس — رسوم وخصم إيصال طلبات بتاعة طلبات ومبتدخلش جيبه
   const talabatIsRider = orderType === 'talabat' && talabatDelivery === 'talabat';
   const talabatIsOwn = orderType === 'talabat' && talabatDelivery === 'own';
@@ -268,10 +288,9 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const total = itemsTotal - effDiscountAmount + fee + (talabatIsOwn ? (Number(talabatServiceFee) || 0) + (Number(talabatDeliveryFee) || 0) : 0);
 
   const chooseType = (t) => {
-    if (editOrder) return;
     setOrderType(t);
     if (t === 'talabat' && !['cash', 'visa'].includes(pay)) setPay('cash');
-    if (t === 'delivery' || t === 'pickup') setSplitRows(rows => rows);
+    if (editOrder && t !== editOrder.orderType && t !== 'pickup') setShowCustModal(true);
   };
 
   // لما تختار توصيل طلبات: رسوم وخصم الإيصال بيتمسحوا — هو بياخد سعر الأصناف بس
@@ -399,11 +418,19 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     if (cart.length === 0) return alert('يجب أن يبقى في الطلب صنف واحد على الأقل. للإلغاء استخدم زر الإلغاء');
     if (custPhone.trim() && !isEgMobile(normalizePhoneDigits(custPhone))) return alert('رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01) أو اتركه فارغًا');
     if (!isAdmin && discount > 0 && discountReason.trim().length < 2) return alert('اكتب سبب الخصم');
+    const typeChanged = orderType !== editOrder.orderType;
+    if (orderType === 'talabat' && !talabatNo.trim()) { setShowCustModal(true); return alert('⚠️ رقم طلب طلبات إلزامي'); }
+    if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) { setShowCustModal(true); return alert('اكتب أجرة السائق لطلب طلبات (توصيل المطعم)'); }
+    if (typeChanged && orderType === 'delivery' && (!custName.trim() || !custPhone.trim() || !address.trim() || !(fee > 0))) { setShowCustModal(true); return alert('استكمل الاسم ورقم الهاتف والعنوان ورسوم التوصيل'); }
+    if (typeChanged && orderType === 'talabat' && (!custName.trim() || !custPhone.trim() || (talabatDelivery === 'own' && !address.trim()))) { setShowCustModal(true); return alert('استكمل الاسم ورقم الهاتف' + (talabatDelivery === 'own' ? ' والعنوان' : '')); }
     if (pay === 'split') { const se = splitError(splitRows, total); if (se) return alert(se); }
     setBusy(true);
     try {
       const payload = {
-        ...(isAdmin ? { orderType, deliveryFee: Number(manualFee !== '' ? manualFee : fee) || 0, talabatNo: talabatNo.trim(), talabatDelivery, talabatDriverFee: Number(talabatDriverFee) || 0, talabatServiceFee: Number(talabatServiceFee) || 0, talabatDeliveryFee: Number(talabatDeliveryFee) || 0, customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), status: editStatus } : {}),
+        orderType, deliveryFee: fee, zoneName: zone ? zone.name : (orderType === 'delivery' ? ((editOrder.orderType === 'delivery' && editOrder.zoneName) || 'توصيل') : ''), area: zone ? zone.name : (orderType === 'pickup' ? '' : (editOrder.area || '')),
+        talabatNo: talabatNo.trim(), talabatDelivery, talabatDriverFee: Number(talabatDriverFee) || 0, talabatServiceFee: Number(talabatServiceFee) || 0, talabatDeliveryFee: Number(talabatDeliveryFee) || 0,
+        customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), locationUrl: locUrl.trim(),
+        ...(isAdmin ? { status: editStatus } : {}),
         ...(pay === 'split' ? { paymentSplit: splitRows.map(r => ({ method: r.method, amount: Number(r.amount) })) } : {}),
         paymentMethod: pay, orderNote: orderNote.trim(), discountType, discountPercent: discountType === 'amount' ? 0 : discount, discountAmount: discountType === 'amount' ? discount : undefined, discountReason: discountReason.trim(),
         items: cart.map(l => (l.keepIndex !== undefined
@@ -421,7 +448,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
           || normalizePhoneDigits(custPhone) !== normalizePhoneDigits(editOrder.customerPhone === '-' ? '' : (editOrder.customerPhone || ''))
           || address.trim() !== (editOrder.customerAddress || '') || locUrl.trim() !== (editOrder.locationUrl || '');
         try {
-          const cres = !custChanged ? { ok: true, json: async () => ({}) } : await authFetch(`/api/orders/${editOrder._id || editOrder.orderId}/customer`, { method: 'PUT', body: JSON.stringify({ customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), area: zone ? zone.name : (editOrder.area || editOrder.zoneName || ''), location: locUrl.trim() }) });
+          const cres = !custChanged ? { ok: true, json: async () => ({}) } : await authFetch(`/api/orders/${editOrder._id || editOrder.orderId}/customer`, { method: 'PUT', body: JSON.stringify({ customerName: custName.trim(), customerPhone: normalizePhoneDigits(custPhone), customerAddress: address.trim(), area: zone ? zone.name : (orderType === 'pickup' ? '' : (editOrder.area || editOrder.zoneName || '')), zoneName: zone ? zone.name : (orderType === 'delivery' ? ((editOrder.orderType === 'delivery' && editOrder.zoneName) || 'توصيل') : ''), location: locUrl.trim() }) });
           const cdata = await cres.json().catch(() => ({}));
           if (!cres.ok) alert(cdata.error || 'حُفظ تعديل الطلب، لكن بيانات العميل لم تُحفظ');
           else if (cdata.order) done = cdata.order;
@@ -711,7 +738,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               {orderType === 'talabat' && (
                 <div className="space-y-1">
                   <p className="text-xs text-zinc-400 font-black">رقم طلب طلبات <span className="text-red-400">*</span></p>
-                  <input disabled={!!editOrder && !isAdmin} value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم طلب طلبات" className={inp} dir="ltr" />
+                  <input value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم طلب طلبات" className={inp} dir="ltr" />
                 </div>
               )}
               {editOrder && <p className="text-[11px] text-zinc-400 font-bold">بيانات العميل تُعدَّل من زر + في الأعلى{orderType === 'delivery' && editOrder.customerAddress ? ` — العنوان الحالي: ${editOrder.customerAddress}` : ''}</p>}
@@ -793,7 +820,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               <h3 className="text-lg font-black text-[#FFB800]">{custModalTitles[orderType][0]}</h3>
               <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">{custModalTitles[orderType][1]}</p>
             </div>
-            {!editOrder && (
+            {(
               <div className="space-y-1">
                 <p className="text-xs text-zinc-400 font-black">نوع الطلب</p>
                 <div className="flex gap-2">
@@ -833,7 +860,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                   <input value={locUrl} onChange={(e) => setLocUrl(e.target.value)} placeholder="الصق رابط خرائط جوجل" className={inp} dir="ltr" /></div>
                 <div className="space-y-2">
                   <p className="text-xs text-zinc-400 font-black">رسوم التوصيل</p>
-                  {editOrder && isAdmin ? <label className="text-[11px] text-zinc-400 font-bold">رسوم التوصيل <input value={manualFee} onChange={(e) => setManualFee(e.target.value.replace(/[^\d.]/g, ''))} className={inp} dir="ltr" inputMode="decimal" /></label> : editOrder ? <p className="text-[11px] text-zinc-400 font-bold">رسوم التوصيل الحالية: {fee} جنيه — لا تُعدَّل من هنا</p> : (
+                  {(
                     <>
                       <div className="grid grid-cols-3 gap-2">
                         {zones.map(z => (
@@ -869,14 +896,13 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                 {talabatDelivery === 'own' && (
                   <>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">أجرة السائق (جنيه) <span className="text-red-400">*</span></p>
-                      <input disabled={!!editOrder && !isAdmin} value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="60" className={inp} dir="ltr" inputMode="decimal" /></div>
+                      <input value={talabatDriverFee} onChange={(e) => setTalabatDriverFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="60" className={inp} dir="ltr" inputMode="decimal" /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم الخدمة في الإيصال (ج)</p>
-                      <input disabled={!!editOrder && !isAdmin} value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
+                      <input value={talabatServiceFee} onChange={(e) => setTalabatServiceFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم التوصيل في الإيصال (ج)</p>
-                      <input disabled={!!editOrder && !isAdmin} value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
+                      <input value={talabatDeliveryFee} onChange={(e) => setTalabatDeliveryFee(e.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
                     <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الخصم في الإيصال (ج)</p>
                       <input value={discountType === 'amount' ? (discount || '') : ''} onChange={(e) => setTalabatReceiptDiscount(e.target.value)} placeholder="0" className={inp} dir="ltr" inputMode="decimal" /></div>
-                    {editOrder && <p className="text-[11px] text-zinc-400 font-bold">أجرة السائق ورسوم الإيصال لا تُعدَّل من هنا</p>}
                     <p className="text-[12px] text-orange-300 font-black bg-orange-500/10 border border-orange-500/40 rounded-xl px-3 py-2">🧾 إجمالي الإيصال: {total} جنيه (الأصناف {itemsTotal} − الخصم {discountAmount} + رسوم الخدمة {Number(talabatServiceFee) || 0} + رسوم التوصيل {Number(talabatDeliveryFee) || 0})</p>
                   </>
                 )}
