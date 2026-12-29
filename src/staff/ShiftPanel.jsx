@@ -483,7 +483,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
                 <div className="bg-red-950/40 border-2 border-red-500 rounded-2xl p-5 space-y-2">
                   <h4 className="font-black text-red-300 text-lg">🛵 لا تزال هناك {rep.waitingDriverCash.length} طلبات في تبويب التوصيل</h4>
                   <p className="text-xs text-zinc-300 leading-5">أتمم كل طلب من تبويب <strong className="text-white">🛵 التوصيل</strong> بزر «تم التسليم والتحصيل» أولًا، فلا تُغلق الوردية قبل ذلك.</p>
-                  {rep.waitingDriverCash.map((w) => <div key={w.orderId} className="flex justify-between gap-2 text-sm bg-[#050304] rounded-xl px-3 py-2"><span className="text-white font-black">#{w.receiptNo || w.orderId}{w.driverName ? ` — ${w.driverName}` : ''}</span><span className="text-orange-300 font-black">{(w.feeOwed || 0) > 0 && !(w.collectDue > 0) ? `أجرة مستحقة للسائق ${money(w.feeOwed)}` : `المستحق تحصيله ${money(w.collectDue ?? w.due)}`}</span></div>)}
+                  {rep.waitingDriverCash.map((w) => <div key={w.orderId} className="flex justify-between gap-2 text-sm bg-[#050304] rounded-xl px-3 py-2"><span className="text-white font-black">#{w.receiptNo || w.orderId}{w.orderType === 'talabat' ? ` · طلبات (توصيل المطعم)${w.talabatNo ? ` رقم ${w.talabatNo}` : ''}` : ''}{w.driverName ? ` — ${w.driverName}` : ''}</span><span className="text-orange-300 font-black">{[(w.collectDue ?? w.due) > 0 ? `المستحق تحصيله ${money(w.collectDue ?? w.due)}` : '', (w.feeOwed || 0) > 0 ? `أجرة مستحقة للسائق ${money(w.feeOwed)}` : ''].filter(Boolean).join(' · ') || money(0)}</span></div>)}
                 </div>
               )}
 

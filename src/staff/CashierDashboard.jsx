@@ -3,27 +3,39 @@ import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
 
+// توجيه تبويب التوصيل: التوصيل العادي وطلبات «توصيل المطعم» فقط يخرجان مع سائق
+// المطعم إلى تبويب التوصيل. طلبات «توصيل طلبات» يُتمَّ مباشرة ويذهب إلى الأرشيف.
+const isOwnDelivery = (ord) => ord?.orderType === 'delivery' || (ord?.orderType === 'talabat' && ord?.talabatDelivery === 'own');
+const isTalabatRider = (ord) => ord?.orderType === 'talabat' && ord?.talabatDelivery !== 'own';
 // بيانات العميل الإلزامية قبل إتمام الطلب (المطبخ أولًا: يُحضَّر الطلب ولو نقصت، ولا يُتمّ قبل استكمالها)
 const missingCustomerData = (ord) => {
   if (!ord || ord.status === 'completed' || ord.status === 'cancelled') return [];
-  const blank = (v) => !v || String(v).trim() === '' || String(v).trim() === '-';
+  const blank = (v) => !v || String(v).trim() === '' || String(v).trim() === '-' || String(v).trim() === 'استلام من الفرع';
   const m = [];
-  if (ord.orderType === 'delivery' || (ord.orderType === 'talabat' && ord.talabatDelivery === 'own')) {
+  if (isOwnDelivery(ord)) {
     if (blank(ord.customerName) || String(ord.customerName).trim() === 'طلبات') m.push('الاسم');
     if (blank(ord.customerPhone)) m.push('رقم الهاتف');
     if (blank(ord.customerAddress)) m.push('العنوان');
+    if (ord.orderType === 'delivery' && !(Number(ord.deliveryFee) > 0)) m.push('رسوم التوصيل');
+    if (ord.orderType === 'talabat' && !(Number(ord.talabatDriverFee) > 0)) m.push('أجرة السائق');
   } else if (ord.orderType === 'talabat') {
     if (blank(ord.customerName) || String(ord.customerName).trim() === 'طلبات') m.push('الاسم');
     if (blank(ord.customerPhone)) m.push('رقم الهاتف');
   }
   return m;
 };
-// تسوية طلب التوصيل مع السائق: النقد المحصَّل من العميل ناقص أجرة التوصيل.
-// النقد الكامل: المستحق تحصيله هو ثمن الطعام فقط، ويحتفظ السائق بالأجرة.
-// الدفع الإلكتروني الكامل: لا تحصيل، وأجرة التوصيل مستحقة للسائق من الدرج عند الإتمام.
+// تسوية طلب التوصيل مع السائق:
+// - توصيل عادي: النقد المحصَّل ناقص أجرة التوصيل، ويحتفظ السائق بالأجرة من النقد.
+// - طلبات «توصيل المطعم»: النقد كاملًا مستحق تحصيله، وأجرة السائق مستحقة له
+//   (تُسجَّل حركة خروج من الدرج مرة واحدة عند الإتمام كما كان الحساب دائمًا).
 const deliverySettlementOf = (ord) => {
-  const fee = Number(ord?.deliveryFee) || 0;
   const cash = cashPartOf(ord);
+  if (ord?.orderType === 'talabat' && ord?.talabatDelivery === 'own') {
+    const fee = Number(ord?.talabatDriverFee) || 0;
+    const net = Math.round((cash - fee) * 100) / 100;
+    return { fee, cash, net, collectDue: Math.max(0, cash), feeOwed: fee };
+  }
+  const fee = Number(ord?.deliveryFee) || 0;
   const net = Math.round((cash - fee) * 100) / 100;
   return { fee, cash, net, collectDue: Math.max(0, net), feeOwed: Math.max(0, -net) };
 };
@@ -308,7 +320,10 @@ const Receipt80 = ({ order, type, cashierName }) => {
   const fee = Number(order.deliveryFee) || 0;
   const total = Number(order.grandTotal) || 0;
   const discount = Number(order.discountAmount) || 0;
-  const subtotal = total - fee + discount;
+  const talabatOwn = order.orderType === 'talabat' && order.talabatDelivery === 'own';
+  const tServiceFee = talabatOwn ? (Number(order.talabatServiceFee) || 0) : 0;
+  const tDeliveryFee = talabatOwn ? (Number(order.talabatDeliveryFee) || 0) : 0;
+  const subtotal = total - fee - tServiceFee - tDeliveryFee + discount;
   const dt = order.createdAt ? new Date(order.createdAt) : new Date();
   const dateText = dt.toLocaleDateString('ar-EG');
   const timeText = dt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
@@ -438,6 +453,8 @@ ${RECEIPT_CSS}
           <div className="rc-row"><span>المجموع</span><span>{subtotal} ج</span></div>
           {discount > 0 && <div className="rc-row"><span>خصم {discountLabel(order)}</span><span>- {discount} ج</span></div>}
           {isDelivery && <div className="rc-row"><span>التوصيل</span><span>{fee} ج</span></div>}
+          {talabatOwn && tServiceFee > 0 && <div className="rc-row"><span>رسوم الخدمة</span><span>{tServiceFee} ج</span></div>}
+          {talabatOwn && tDeliveryFee > 0 && <div className="rc-row"><span>رسوم التوصيل</span><span>{tDeliveryFee} ج</span></div>}
           <div className="rc-row rc-total"><span>الإجمالي</span><span>{total} ج</span></div>
           {order.paymentMethod && <div className="rc-row"><span>الدفع</span><span>{payText(order)}</span></div>}
           <div className="rc-line" />
@@ -847,7 +864,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           return pend ? { ...o, ...pend } : o;
         });
         // ما نعيدش رسم الشاشة كل ثانيتين لو مفيش حاجة اتغيرت — ده كان بيعلّق الدوسات
-        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.deliveryDriverName || '', o.paymentMethod || '', JSON.stringify(o.paymentSplit || []), o.deliveryFee || 0, o.etaMinutes || '']));
+        const sig = JSON.stringify(merged.map((o) => [o._id || o.orderId, o.status, o.phoneStatus, o.grandTotal, o.outForDeliveryAt || '', o.deliveryDriverName || '', o.paymentMethod || '', JSON.stringify(o.paymentSplit || []), o.deliveryFee || 0, o.etaMinutes || '', o.orderType || '', o.talabatDelivery || '', o.talabatDriverFee || 0, o.talabatDeliveryFee || 0, o.customerName || '', o.customerPhone || '', o.customerAddress || '']));
         if (sig !== fetchOrders._sig) { fetchOrders._sig = sig; setOrders(merged); }
         handleAutoPrint(merged);
       }
@@ -1087,11 +1104,12 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const finishOrder = (ord) => {
     const miss = missingCustomerData(ord);
     if (miss.length) return alert(`لا يمكن إتمام الطلب قبل استكمال: ${miss.join('، ')}`);
-    if (ord.orderType === 'delivery') {
+    if (isOwnDelivery(ord)) {
       if (ord.outForDeliveryAt) { setCashierTab('delivery'); return; }
       openDeliveryModal(ord);
       return;
     }
+    // طلبات «توصيل طلبات» والاستلام: إتمام مباشر إلى الأرشيف، دون تبويب التوصيل
     if (!ord.paymentMethod) {
       setCompletionPay('');
       setPaymentModal(ord);
@@ -1105,7 +1123,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     const name = String(driverName || '').trim();
     if (!ord || deliveryBusyRef.current) return;
     if (name.length < 2) return alert('اختر اسم السائق قبل خروج الطلب');
-    if (!ord.paymentMethod && !['cash', 'visa', 'instapay', 'wallet'].includes(deliveryPay)) return alert('اختر طريقة الدفع قبل خروج الطلب');
+    if (!ord.paymentMethod && !(ord.orderType === 'talabat' ? ['cash', 'visa'] : ['cash', 'visa', 'instapay', 'wallet']).includes(deliveryPay)) return alert(ord.orderType === 'talabat' ? 'طلبات: كاش أو فيزا بس' : 'اختر طريقة الدفع قبل خروج الطلب');
     deliveryBusyRef.current = true;
     setDeliveryBusy(true);
     try {
@@ -1142,7 +1160,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     setPaymentBusy(true);
     try {
       setPaymentModal(null);
-      if (ord.orderType === 'delivery') {
+      if (isOwnDelivery(ord)) {
         setDeliveryPay(extra.paymentMethod || ord.paymentMethod || '');
         setNewDriverName('');
         setDeliveryModal(ord);
@@ -1224,11 +1242,16 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   // استكمال بيانات العميل لطلب نشط ناقص البيانات — رقم الهاتف أولًا دائمًا
   const openCustModal = (ord) => { setCustSavedHint(false); custAutoRef.current = { name: '', address: '', area: '', location: '' }; setCustModal({
     ord,
+    // طلب استلام لم يُختَر نوعه وقت الضرب: يمكن تحويله هنا إلى توصيل عادي
+    kind: ord.orderType === 'pickup' ? 'pickup' : ord.orderType,
     name: ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : '',
     phone: ord.customerPhone && ord.customerPhone !== '-' ? ord.customerPhone : '',
-    address: ord.customerAddress && ord.customerAddress !== '-' ? ord.customerAddress : '',
-    area: ord.area || ord.zoneName || '',
-    location: ord.locationUrl || ''
+    address: ord.customerAddress && ord.customerAddress !== '-' && ord.customerAddress !== 'استلام من الفرع' ? ord.customerAddress : '',
+    area: ord.area || (ord.zoneName && ord.zoneName !== 'استلام من الفرع' ? ord.zoneName : ''),
+    location: ord.locationUrl || '',
+    deliveryFee: Number(ord.deliveryFee) > 0 ? String(ord.deliveryFee) : '',
+    talabatDriverFee: Number(ord.talabatDriverFee) > 0 ? String(ord.talabatDriverFee) : '',
+    talabatDeliveryFee: ord.talabatDeliveryFee !== undefined && ord.talabatDeliveryFee !== null ? String(ord.talabatDeliveryFee) : ''
   }); };
   // عند اكتمال رقم الهاتف تظهر البيانات المحفوظة فورًا (الاسم، والعنوان مع التوصيل
   // وتوصيل المطعم). الرقم غير المعروف يترك الحقول كما هي، ولا يُمسح ما كتبه الكاشير بيده.
@@ -1243,7 +1266,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         const cur = custModalRef.current;
         if (!cur || normalizePhoneDigits(cur.phone) !== phone) return;
         const auto = custAutoRef.current;
-        const needsAddress = cur.ord.orderType === 'delivery' || cur.ord.orderType === 'talabat';
+        const needsAddress = isOwnDelivery(cur.ord) || cur.kind === 'delivery' || cur.ord.orderType === 'talabat';
         if (!d || !d.known || (!String(d.name || '').trim() && !String(d.address || '').trim())) {
           setCustSavedHint(false);
           const patch = {};
@@ -1264,8 +1287,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           if (String(d.address || '').trim()) { if (!cur.address.trim() || cur.address === auto.address) { patch.address = d.address; nextAuto.address = d.address; } }
           else if (auto.address && cur.address === auto.address) { patch.address = ''; nextAuto.address = ''; }
           const areaName = d.area || d.zoneName || '';
-          if (areaName && cur.ord.orderType === 'delivery' && (!cur.area || cur.area === auto.area)) { patch.area = areaName; nextAuto.area = areaName; }
-          if (String(d.locationUrl || '').trim() && cur.ord.orderType === 'delivery' && (!cur.location.trim() || cur.location === auto.location)) { patch.location = d.locationUrl; nextAuto.location = d.locationUrl; }
+          if (areaName && (cur.ord.orderType === 'delivery' || cur.kind === 'delivery') && (!cur.area || cur.area === auto.area)) { patch.area = areaName; nextAuto.area = areaName; }
+          if (String(d.locationUrl || '').trim() && (cur.ord.orderType === 'delivery' || cur.kind === 'delivery') && (!cur.location.trim() || cur.location === auto.location)) { patch.location = d.locationUrl; nextAuto.location = d.locationUrl; }
         }
         custAutoRef.current = nextAuto;
         if (Object.keys(patch).length) setCustModal({ ...cur, ...patch });
@@ -1277,13 +1300,29 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const saveCustModal = async () => {
     if (!custModal || custBusy) return;
     const ord = custModal.ord;
-    const draft = { ...ord, customerName: custModal.name.trim(), customerPhone: normalizePhoneDigits(custModal.phone), customerAddress: custModal.address.trim() };
+    const converting = ord.orderType === 'pickup' && custModal.kind === 'delivery';
+    const effType = converting ? 'delivery' : ord.orderType;
+    const draft = {
+      ...ord, orderType: effType,
+      customerName: custModal.name.trim(), customerPhone: normalizePhoneDigits(custModal.phone),
+      customerAddress: custModal.address.trim(),
+      deliveryFee: effType === 'delivery' ? (Number(custModal.deliveryFee) || 0) : ord.deliveryFee,
+      talabatDriverFee: effType === 'talabat' && ord.talabatDelivery === 'own' ? (Number(custModal.talabatDriverFee) || 0) : ord.talabatDriverFee
+    };
     const miss = missingCustomerData(draft);
     if (miss.length) { setCustToast(`⚠️ ما زالت بيانات ناقصة: ${miss.join('، ')}`); return; }
     if (custModal.phone.trim() && !isEgMobile(normalizePhoneDigits(custModal.phone))) { setCustToast('⚠️ رقم الهاتف غير صحيح (11 رقمًا يبدأ بـ 01)'); return; }
     setCustBusy(true);
     try {
-      const res = await authFetch(`/api/orders/${ord._id || ord.orderId}/customer`, { method: 'PUT', body: JSON.stringify({ customerName: custModal.name.trim() || ord.customerName || '', customerPhone: normalizePhoneDigits(custModal.phone), customerAddress: custModal.address.trim() || ord.customerAddress || '', area: custModal.area || undefined, location: custModal.location.trim() || undefined }) });
+      const res = await authFetch(`/api/orders/${ord._id || ord.orderId}/customer`, { method: 'PUT', body: JSON.stringify({
+        customerName: custModal.name.trim() || ord.customerName || '',
+        customerPhone: normalizePhoneDigits(custModal.phone),
+        customerAddress: custModal.address.trim() || (converting ? '' : ord.customerAddress || ''),
+        area: custModal.area || undefined, location: custModal.location.trim() || undefined,
+        ...(converting ? { orderType: 'delivery' } : {}),
+        ...(effType === 'delivery' ? { deliveryFee: Number(custModal.deliveryFee) || 0 } : {}),
+        ...(effType === 'talabat' && ord.talabatDelivery === 'own' ? { talabatDriverFee: Number(custModal.talabatDriverFee) || 0, talabatDeliveryFee: custModal.talabatDeliveryFee === '' ? 0 : Number(custModal.talabatDeliveryFee) || 0 } : {})
+      }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { setCustToast(`⚠️ ${d.error || 'تعذّر حفظ البيانات'}`); return; }
       if (d.order) setOrders((list) => list.map((o) => (String(o._id || o.orderId) === String(d.order._id || d.order.orderId) ? d.order : o)));
@@ -1376,7 +1415,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   };
 
   const newCount = orders.filter(o => o.status === 'pending').length;
-  const preparingCount = orders.filter(o => (o.status === 'accepted' || o.status === 'preparing') && !(o.orderType === 'delivery' && o.outForDeliveryAt)).length;
+  const preparingCount = orders.filter(o => (o.status === 'accepted' || o.status === 'preparing') && !(isOwnDelivery(o) && o.outForDeliveryAt)).length;
   const hasNewOrders = newCount > 0;
 
   useEffect(() => {
@@ -1386,9 +1425,11 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     return () => clearInterval(ringInterval);
   }, [token, soundReady, hasNewOrders]);
 
-  const deliveryOrders = orders.filter(o => o.orderType === 'delivery' && o.outForDeliveryAt && o.status !== 'completed' && o.status !== 'cancelled')
+  // تبويب التوصيل: توصيل عادي + طلبات «توصيل المطعم» خرجا مع سائق فقط.
+  // رايدر طلبات لا يدخله أبدًا ولو وُجد outForDeliveryAt قديمًا؛ يبقى نشطًا حتى يُتمَّ للأرشيف.
+  const deliveryOrders = orders.filter(o => isOwnDelivery(o) && o.outForDeliveryAt && o.status !== 'completed' && o.status !== 'cancelled')
     .sort((a, b) => new Date(a.outForDeliveryAt) - new Date(b.outForDeliveryAt));
-  const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled' && !(o.orderType === 'delivery' && o.outForDeliveryAt));
+  const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled' && !(isOwnDelivery(o) && o.outForDeliveryAt));
   const shiftOpen = shiftData ? !!shiftData.shift : null;
 
   const renderOrderCard = (ord) => {
@@ -1408,6 +1449,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
           {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white">{ord.customerPhone}</strong></p>}
           {ord.orderType === 'talabat' && ord.talabatNo && <p>🛍️ <span className="text-zinc-300 text-xs">رقم طلبات: <strong className="text-white">{ord.talabatNo}</strong></span></p>}
+          {ord.orderType === 'talabat' && <p className="text-xs font-black text-zinc-300">{ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم — يخرج مع السائق إلى تبويب التوصيل' : '🛵 توصيل طلبات — يُتمَّ مباشرة إلى الأرشيف'}</p>}
           {ord.orderType === 'talabat' && ord.customerAddress && ord.customerAddress !== '-' && ord.customerAddress !== 'استلام من الفرع' && <p>📍 <span className="text-zinc-400 text-xs">{ord.customerAddress}</span></p>}
           <p>📦 <strong className="text-white">{ord.orderType === 'delivery' ? `توصيل (${ord.area || ord.zoneName || 'الشروق'})` : typeLabel(ord)}</strong>{ord.source === 'pos' && <span className="text-[10px] text-zinc-500 mr-2">من الكاشير</span>}</p>
           {ord.paymentMethod && <p>💰 <span className="text-zinc-300 text-xs">{payText(ord)}{ord.discountAmount > 0 ? ` · خصم ${discountLabel(ord)}${ord.discountType === 'amount' ? '' : ` (${ord.discountAmount} ج)`}` : ''}</span></p>}
@@ -1468,6 +1510,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition">استكمال البيانات</button>
           </div>
         )}
+        {ord.orderType === 'pickup' && ['pending', 'accepted', 'preparing', 'ready'].includes(ord.status) && (
+          <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border border-[#FF4500]/60 bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition mb-3">استكمال البيانات</button>
+        )}
         <div className="flex gap-2 flex-wrap">
           {ord.orderType === 'delivery' && ord.customerPhone && ord.customerPhone !== '-' && ord.phoneStatus !== 'verified' && ord.phoneStatus !== 'known' && ord.status !== 'cancelled' && (
             <button onClick={async () => {
@@ -1484,13 +1529,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           {ord.status === 'accepted' && !ord.outForDeliveryAt && (
             <button disabled={actingKey === `${ord._id || ord.orderId}::preparing`} onClick={() => updateOrderStatus(ord._id || ord.orderId, 'preparing')} className="flex-1 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-60 text-white py-2.5 rounded-xl text-sm font-bold transition">👨‍🍳 بدء التحضير</button>
           )}
-          {['accepted', 'preparing', 'ready'].includes(ord.status) && !ord.outForDeliveryAt && ord.orderType === 'delivery' && (
+          {['accepted', 'preparing', 'ready'].includes(ord.status) && !ord.outForDeliveryAt && isOwnDelivery(ord) && (
             <button disabled={missingData.length > 0} onClick={() => openDeliveryModal(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 rounded-xl text-sm font-black transition shadow-lg">🛵 خروج للتوصيل</button>
           )}
-          {ord.status === 'preparing' && !ord.outForDeliveryAt && ord.orderType !== 'delivery' && (
+          {ord.status === 'preparing' && !isOwnDelivery(ord) && (
             <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">📦 جاهز وتم الاستلام</button>
           )}
-          {ord.status === 'ready' && ord.orderType !== 'delivery' && (
+          {ord.status === 'ready' && !isOwnDelivery(ord) && (
             <button disabled={missingData.length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => finishOrder(ord)} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 rounded-xl text-sm font-bold transition">🏁 تم التسليم</button>
           )}
           {ord.status === 'cancelled' && <span className="flex-1 text-center text-zinc-400 text-xs font-bold py-2">الأوردر ملغي</span>}
@@ -1699,11 +1744,12 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                             <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
                               <span className="font-black text-[#FFB800] text-lg" dir="ltr">#{ord.shiftReceiptNo || ord.orderId}</span>
                               <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-orange-500/30 text-orange-300">🛵 مع السائق</span>
+                              {ord.orderType === 'talabat' && <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-zinc-700 text-zinc-200">🚗 طلبات — توصيل المطعم{ord.talabatNo ? ` · رقم طلبات: ${ord.talabatNo}` : ''}</span>}
                             </div>
                             <div className="text-sm space-y-1 mb-4 text-zinc-300">
-                              {ord.customerName && ord.customerName !== '-' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
+                              {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
                               {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white" dir="ltr">{ord.customerPhone}</strong></p>}
-                              <p>📍 <span className="text-zinc-400 text-xs">{ord.area || ord.zoneName || 'الشروق'}{ord.customerAddress ? ` — ${ord.customerAddress}` : ''}</span></p>
+                              <p>📍 <span className="text-zinc-400 text-xs">{ord.orderType === 'talabat' ? (ord.customerAddress || '') : `${ord.area || ord.zoneName || 'الشروق'}${ord.customerAddress ? ` — ${ord.customerAddress}` : ''}`}</span></p>
                               <p>🕒 <span className="text-zinc-400 text-xs">خرج للتوصيل: {dayTime(ord.outForDeliveryAt)}</span></p>
                             </div>
                             <div className="bg-[#050304] p-3 rounded-xl border border-[#1F0A0E] mb-4 space-y-1 max-h-36 overflow-y-auto">
@@ -1717,14 +1763,22 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                             <div className="space-y-1 text-sm border-t border-[#1F0A0E] pt-3 mb-4">
                               <div className="flex justify-between"><span className="text-zinc-400">إجمالي الطلب</span><span className="font-black text-white">{money(ord.grandTotal)}</span></div>
                               <div className="flex justify-between"><span className="text-zinc-400">طريقة الدفع</span><span className="font-bold text-white">{payText(ord) || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-zinc-400">أجرة التوصيل</span><span className="font-bold text-white">{money(st.fee)}</span></div>
+                              <div className="flex justify-between"><span className="text-zinc-400">{ord.orderType === 'talabat' ? 'أجرة السائق' : 'أجرة التوصيل'}</span><span className="font-bold text-white">{money(st.fee)}</span></div>
+                              {ord.orderType === 'talabat' && Number(ord.talabatDeliveryFee) > 0 && <div className="flex justify-between"><span className="text-zinc-400">رسوم التوصيل في الإيصال</span><span className="font-bold text-white">{money(ord.talabatDeliveryFee)}</span></div>}
                               <div className="flex justify-between text-base"><span className="font-black text-orange-300">المبلغ المستحق تحصيله</span><span className="font-black text-orange-300">{money(st.collectDue)}</span></div>
                               {st.feeOwed > 0 && <div className="flex justify-between text-base"><span className="font-black text-green-400">أجرة التوصيل المستحقة للسائق</span><span className="font-black text-green-400">{money(st.feeOwed)}</span></div>}
-                              {st.fee > 0 && st.feeOwed === 0 && <p className="text-[11px] text-zinc-500 font-bold">يحتفظ السائق بأجرة التوصيل، والمستحق تحصيله هو ثمن الطعام فقط.</p>}
+                              {ord.orderType !== 'talabat' && st.fee > 0 && st.feeOwed === 0 && <p className="text-[11px] text-zinc-500 font-bold">يحتفظ السائق بأجرة التوصيل، والمستحق تحصيله هو ثمن الطعام فقط.</p>}
+                              {ord.orderType === 'talabat' && <p className="text-[11px] text-zinc-500 font-bold">يُحصَّل النقد كاملًا، وتُسجَّل أجرة السائق خروجًا من الدرج مرة واحدة عند الإتمام.</p>}
+                              {missingCustomerData(ord).length > 0 && (
+                                <div className="space-y-2 pt-1">
+                                  <p className="bg-red-500/10 border border-red-500/40 text-red-400 rounded-xl px-3 py-2 text-xs font-black">لا يمكن إتمام الطلب قبل استكمال: {missingCustomerData(ord).join('، ')}</p>
+                                  <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition">استكمال البيانات</button>
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div className="flex gap-2 flex-wrap">
-                            <button type="button" disabled={actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => completeDeliveryOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ تم التسليم والتحصيل</button>
+                            <button type="button" disabled={missingCustomerData(ord).length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => completeDeliveryOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ تم التسليم والتحصيل</button>
                             <button type="button" onClick={() => requestPrint(ord, 'customer')} title="طباعة إيصال العميل" className="text-white bg-zinc-700 hover:bg-zinc-600 px-3 rounded-xl text-sm font-bold">🧾</button>
                             <button type="button" onClick={() => startCancel(ord)} title="إلغاء الطلب" className="text-red-300 bg-red-500/15 hover:bg-red-500/30 px-3 rounded-xl text-xs font-bold">✖ إلغاء</button>
                           </div>
@@ -1824,7 +1878,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       {paymentModal && (
         <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setPaymentModal(null)}>
           <div dir="rtl" className="bg-[#100609] border border-[#FF4500]/60 rounded-2xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-xl font-black text-[#FFB800]">{paymentModal.orderType === 'delivery' ? `🛵 خروج طلب للتوصيل #${paymentModal.shiftReceiptNo || paymentModal.orderId}` : `💳 تأكيد الدفع للطلب #${paymentModal.shiftReceiptNo || paymentModal.orderId}`}</h3>
+            <h3 className="text-xl font-black text-[#FFB800]">{isOwnDelivery(paymentModal) ? `🛵 خروج طلب للتوصيل #${paymentModal.shiftReceiptNo || paymentModal.orderId}` : `💳 تأكيد الدفع للطلب #${paymentModal.shiftReceiptNo || paymentModal.orderId}`}</h3>
             {!paymentModal.paymentMethod && (
               <div className="space-y-2">
                 <p className="text-sm text-zinc-300 font-bold">اختار طريقة الدفع *</p>
@@ -1834,7 +1888,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
               </div>
             )}
             <div className="flex gap-3">
-              <button type="button" onClick={confirmPayment} disabled={paymentBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{paymentModal.orderType === 'delivery' ? '✅ تأكيد خروج الطلب' : '✅ تأكيد الإتمام'}</button>
+              <button type="button" onClick={confirmPayment} disabled={paymentBusy} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3 rounded-xl">{isOwnDelivery(paymentModal) ? '✅ تأكيد خروج الطلب' : '✅ تأكيد الإتمام'}</button>
               <button type="button" onClick={() => setPaymentModal(null)} className="px-5 bg-zinc-700 text-white font-bold rounded-xl">رجوع</button>
             </div>
           </div>
@@ -1851,8 +1905,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             {!deliveryModal.paymentMethod ? (
               <div className="space-y-2">
                 <p className="text-sm text-zinc-300 font-bold">طريقة الدفع *</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].map(([key, label]) => (
+                <div className={`grid ${deliveryModal.orderType === 'talabat' ? 'grid-cols-2' : 'grid-cols-4'} gap-2`}>
+                  {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([key]) => deliveryModal.orderType !== 'talabat' || ['cash', 'visa'].includes(key)).map(([key, label]) => (
                     <button key={key} type="button" onClick={() => setDeliveryPay(key)} className={`py-3 rounded-xl text-xs font-black border ${deliveryPay === key ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>
                   ))}
                 </div>
@@ -1935,20 +1989,42 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
               <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. أكمل البيانات الإلزامية، وبعد الحفظ يمكن إتمام الطلب.</p>
             </div>
             {custModal.ord.orderType === 'talabat' && (
-              <p className="text-xs font-black text-zinc-300">{custModal.ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم' : '🛵 توصيل طلبات'}</p>
+              <p className="text-xs font-black text-zinc-300">{custModal.ord.talabatDelivery === 'own' ? '🚗 توصيل المطعم — يخرج مع السائق إلى تبويب التوصيل' : '🛵 توصيل طلبات — يُتمَّ مباشرة إلى الأرشيف'}</p>
+            )}
+            {custModal.ord.orderType === 'pickup' && (
+              <div className="space-y-1">
+                <p className="text-xs text-zinc-400 font-black">نوع الطلب</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setCustModal({ ...custModal, kind: 'pickup' })} className={`py-2.5 rounded-xl text-sm font-black border transition ${custModal.kind === 'pickup' ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🏪 استلام</button>
+                  <button type="button" onClick={() => setCustModal({ ...custModal, kind: 'delivery' })} className={`py-2.5 rounded-xl text-sm font-black border transition ${custModal.kind === 'delivery' ? 'bg-[#FF4500] text-white border-[#FFB800]' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>🛵 توصيل</button>
+                </div>
+                {custModal.kind === 'delivery' && <p className="text-[11px] text-zinc-400 font-bold">سيتحول الطلب إلى توصيل عادي، وستُضاف رسوم التوصيل إلى الإجمالي مرة واحدة، ويخرج مع السائق إلى تبويب التوصيل.</p>}
+              </div>
             )}
             <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 {custModal.ord.orderType === 'talabat' ? 'رقم هاتف العميل أولًا' : 'رقم الهاتف أولًا'} <span className="text-red-400">*</span></p>
               <input autoFocus value={custModal.phone} onChange={(e) => setCustModal({ ...custModal, phone: normalizeEgPhoneInput(e.target.value) })} placeholder="01xxxxxxxxx" autoComplete="tel" inputMode="tel" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" /></div>
             {custSavedHint && <p className="bg-green-500/15 border border-green-500/50 text-green-400 rounded-xl px-3 py-2 text-[11px] font-bold">✓ بيانات محفوظة — ظهرت من رقم الهاتف</p>}
-            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat') && (
+            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat' || custModal.kind === 'delivery') && (
               <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم <span className="text-red-400">*</span></p>
                 <input value={custModal.name} onChange={(e) => setCustModal({ ...custModal, name: e.target.value })} placeholder="الاسم" autoComplete="name" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
             )}
-            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat') && (
-              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'delivery' ? 'العنوان بالتفصيل' : 'العنوان'} {(custModal.ord.orderType === 'delivery' || custModal.ord.talabatDelivery === 'own') ? <span className="text-red-400">*</span> : <span className="text-zinc-500">(اختياري — يطبع على الإيصال لو اتكتب)</span>}</p>
+            {(custModal.ord.orderType === 'delivery' || custModal.ord.orderType === 'talabat' || custModal.kind === 'delivery') && (
+              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">{custModal.ord.orderType === 'talabat' ? 'العنوان' : 'العنوان بالتفصيل'} {(isOwnDelivery(custModal.ord) || custModal.kind === 'delivery') ? <span className="text-red-400">*</span> : <span className="text-zinc-500">(اختياري — يطبع على الإيصال لو اتكتب)</span>}</p>
                 <input value={custModal.address} onChange={(e) => setCustModal({ ...custModal, address: e.target.value })} placeholder="العنوان بالتفصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" /></div>
             )}
-            {custModal.ord.orderType === 'delivery' && (
+            {(custModal.ord.orderType === 'delivery' || custModal.kind === 'delivery') && (
+              <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم التوصيل (جنيه) <span className="text-red-400">*</span></p>
+                <input value={custModal.deliveryFee} onChange={(e) => setCustModal({ ...custModal, deliveryFee: e.target.value.replace(/[^\d.]/g, '') })} placeholder="رسوم التوصيل" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" inputMode="decimal" /></div>
+            )}
+            {custModal.ord.orderType === 'talabat' && custModal.ord.talabatDelivery === 'own' && (
+              <>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">أجرة السائق (جنيه) <span className="text-red-400">*</span></p>
+                  <input value={custModal.talabatDriverFee} onChange={(e) => setCustModal({ ...custModal, talabatDriverFee: e.target.value.replace(/[^\d.]/g, '') })} placeholder="أجرة السائق" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" inputMode="decimal" /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">رسوم التوصيل في الإيصال (جنيه)</p>
+                  <input value={custModal.talabatDeliveryFee} onChange={(e) => setCustModal({ ...custModal, talabatDeliveryFee: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm" dir="ltr" inputMode="decimal" /></div>
+              </>
+            )}
+            {(custModal.ord.orderType === 'delivery' || custModal.kind === 'delivery') && (
               <>
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">المنطقة</p>
                   <select value={custModal.area} onChange={(e) => setCustModal({ ...custModal, area: e.target.value })} className="w-full bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2 text-white text-sm">

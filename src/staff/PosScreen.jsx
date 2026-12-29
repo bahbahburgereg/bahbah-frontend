@@ -557,7 +557,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
     return talabatDelivery === 'own' ? `${base} · أجرة السائق ${talabatDriverFee || 60} ج` : base;
   })();
   const custModalTitles = {
-    pickup: ['بيانات العميل — استلام', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم ورقم الهاتف اختياريان في الاستلام.'],
+    pickup: ['بيانات العميل — استلام', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم ورقم الهاتف اختياريان في الاستلام. وإن لم يُختَر نوع الطلب بعد، اختره هنا لتظهر خانات العنوان والرسوم.'],
     delivery: ['بيانات العميل — توصيل', 'أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم والهاتف والعنوان إلزامية قبل إتمام الطلب.'],
     talabat: ['بيانات طلب طلبات', 'اختر طريقة التوصيل، ثم أدخل رقم الهاتف أولًا، وإن كان العميل قد طلب من قبل ستظهر بياناته تلقائيًا. الاسم ورقم الهاتف إلزاميان دائمًا، ومع توصيل المطعم العنوان إلزامي أيضًا قبل إتمام الطلب.']
   };
@@ -788,6 +788,22 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
               <h3 className="text-lg font-black text-[#FFB800]">{custModalTitles[orderType][0]}</h3>
               <p className="text-xs text-zinc-400 font-bold leading-relaxed mt-1">{custModalTitles[orderType][1]}</p>
             </div>
+            {!editOrder && (
+              <div className="space-y-1">
+                <p className="text-xs text-zinc-400 font-black">نوع الطلب</p>
+                <div className="flex gap-2">
+                  {typeBtn('pickup', '🏪 استلام')}
+                  {typeBtn('delivery', '🛵 توصيل')}
+                  {typeBtn('talabat', '🛍️ طلبات')}
+                </div>
+                {orderType === 'talabat' && (
+                  <div className="space-y-1 pt-1">
+                    <p className="text-xs text-zinc-400 font-black">رقم طلب طلبات <span className="text-red-400">*</span></p>
+                    <input value={talabatNo} onChange={(e) => setTalabatNo(e.target.value)} placeholder="رقم طلب طلبات" className={inp} dir="ltr" />
+                  </div>
+                )}
+              </div>
+            )}
             {orderType === 'pickup' && (
               <>
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">📞 رقم الهاتف أولًا (اختياري)</p>
