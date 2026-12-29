@@ -473,6 +473,11 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
         items: cart.map(l => ({ itemId: l._id, name: l.name, quantity: l.qty, selections: Array.isArray(l.modifierSelections) ? l.modifierSelections : undefined, modifiers: l.modifiersInfo, notes: l.notes }))
       };
 
+      // احفظ الاسم والعنوان محليًا برقم الهاتف حتى يظهرا في البحث أوفلاين أيضًا
+      const custPhoneDigits = normalizePhoneDigits(custPhone);
+      if (isEgMobile(custPhoneDigits) && (custName.trim() || address.trim())) {
+        cacheOfflineCustomer({ phone: custPhoneDigits, name: custName.trim(), address: address.trim(), zoneName: zone ? zone.name : '', locationUrl: locUrl.trim() });
+      }
       // لو النت فاصل (حسب نبضة السيرفر مش navigator.onLine بس): سجّل الأوردر
       // أوفلاين في البرنامج المحلي (أو المتصفح لو البرنامج مش شغال) واطبع الإيصال
       // من البيانات المحلية برقم مؤقت OF-xxx — هيترفع لوحده لما النت يرجع.
@@ -506,7 +511,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       }
       // طباعة فورية من الجهاز قبل رد السيرفر (زي فوديكس): الرقم المتوقع هو
       // آخر رقم في الوردية + 1، والأوردر يترفع وراها في الخلفية.
-      const predictedNo = (Number(shift?.receiptSeq) || 0) + 1;
+      const predictedNo = Number(shift?.nextReceiptNo) > 0 ? Number(shift.nextReceiptNo) : (Number(shift?.receiptSeq) || 0) + 1;
       const localOrder = {
         orderId: payload.clientRef || `local-${Date.now()}`, shiftReceiptNo: predictedNo,
         source: 'pos', status: 'accepted', orderType, paymentMethod: pay,
@@ -811,6 +816,8 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
                 {savedHint}
                 <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">الاسم (اختياري)</p>
                   <input value={custName} onChange={(e) => setCustName(e.target.value)} placeholder="اسم العميل" autoComplete="name" className={inp} /></div>
+                <div className="space-y-1"><p className="text-xs text-zinc-400 font-black">العنوان المحفوظ (اختياري — قابل للتعديل)</p>
+                  <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="العنوان بالتفصيل" className={inp} /></div>
               </>
             )}
             {orderType === 'delivery' && (

@@ -198,19 +198,6 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   const [mv, setMv] = useState({ type: 'out', kind: 'expense', amount: '', reason: '', recipient: '' });
   const [staffNames, setStaffNames] = useState([]);
   const [newStaffName, setNewStaffName] = useState('');
-  const [driverNames, setDriverNames] = useState([]);
-  const [newDriverName, setNewDriverName] = useState('');
-  useEffect(() => { authFetch('/api/driver-names').then(r => r.json()).then(j => setDriverNames(Array.isArray(j.driverNames) ? j.driverNames : [])).catch(() => {}); }, []);
-  const saveDriverNames = async (names) => {
-    const prev = driverNames;
-    setDriverNames(names);
-    try {
-      const r = await authFetch('/api/driver-names', { method: 'PUT', body: JSON.stringify({ driverNames: names }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setDriverNames(prev); alert(j.error || 'حدث خطأ'); }
-      else if (Array.isArray(j.driverNames)) setDriverNames(j.driverNames);
-    } catch (e) { setDriverNames(prev); alert('تعذر الاتصال بالخادم، حاول مرة أخرى'); }
-  };
   useEffect(() => { authFetch('/api/staff-names').then(r => r.json()).then(j => setStaffNames(Array.isArray(j.staffNames) ? j.staffNames : [])).catch(() => {}); }, []);
   const saveStaffNames = async (names) => {
     const prev = staffNames;
@@ -342,23 +329,9 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     </div>
   ) : null;
 
-  const driverBox = isAdmin ? (
-    <div className="max-w-md mx-auto bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-2">
-      <p className="text-sm text-[#FFB800] font-black">🛵 أسماء السائقين</p>
-      <p className="text-[11px] text-zinc-400 font-bold">تظهر هذه الأسماء عند خروج طلب التوصيل، ويختار الكاشير السائق بلمسة واحدة.</p>
-      <div className="flex flex-wrap gap-1.5">{driverNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveDriverNames(driverNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
-      {driverNames.length === 0 && <p className="text-[11px] text-zinc-500 font-bold">لا توجد أسماء مسجلة بعد.</p>}
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const n = newDriverName.trim(); if (n.length >= 2 && !driverNames.includes(n)) { saveDriverNames([...driverNames, n]); setNewDriverName(''); } }}>
-        <input value={newDriverName} onChange={(e) => setNewDriverName(e.target.value)} placeholder="اسم سائق جديد" className={inp} />
-        <button type="submit" className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
-      </form>
-    </div>
-  ) : null;
-
   return (
     <div className="space-y-5">
       {staffBox}
-      {driverBox}
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>
