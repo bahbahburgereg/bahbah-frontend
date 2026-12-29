@@ -198,6 +198,19 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
   const [mv, setMv] = useState({ type: 'out', kind: 'expense', amount: '', reason: '', recipient: '' });
   const [staffNames, setStaffNames] = useState([]);
   const [newStaffName, setNewStaffName] = useState('');
+  const [driverNames, setDriverNames] = useState([]);
+  const [newDriverName, setNewDriverName] = useState('');
+  useEffect(() => { authFetch('/api/driver-names').then(r => r.json()).then(j => setDriverNames(Array.isArray(j.driverNames) ? j.driverNames : [])).catch(() => {}); }, []);
+  const saveDriverNames = async (names) => {
+    const prev = driverNames;
+    setDriverNames(names);
+    try {
+      const r = await authFetch('/api/driver-names', { method: 'PUT', body: JSON.stringify({ driverNames: names }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setDriverNames(prev); alert(j.error || 'حدث خطأ'); }
+      else if (Array.isArray(j.driverNames)) setDriverNames(j.driverNames);
+    } catch (e) { setDriverNames(prev); alert('تعذر الاتصال بالخادم، حاول مرة أخرى'); }
+  };
   useEffect(() => { authFetch('/api/staff-names').then(r => r.json()).then(j => setStaffNames(Array.isArray(j.staffNames) ? j.staffNames : [])).catch(() => {}); }, []);
   const saveStaffNames = async (names) => {
     const prev = staffNames;
@@ -329,9 +342,23 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
     </div>
   ) : null;
 
+  const driverBox = isAdmin ? (
+    <div className="max-w-md mx-auto bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4 space-y-2">
+      <p className="text-sm text-[#FFB800] font-black">🛵 أسماء السائقين</p>
+      <p className="text-[11px] text-zinc-400 font-bold">تظهر هذه الأسماء عند خروج طلب التوصيل، ويختار الكاشير السائق بلمسة واحدة.</p>
+      <div className="flex flex-wrap gap-1.5">{driverNames.map(n => <span key={n} className="px-2 py-1 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">{n} <button type="button" onClick={() => saveDriverNames(driverNames.filter(x => x !== n))} className="text-red-400">✕</button></span>)}</div>
+      {driverNames.length === 0 && <p className="text-[11px] text-zinc-500 font-bold">لا توجد أسماء مسجلة بعد.</p>}
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const n = newDriverName.trim(); if (n.length >= 2 && !driverNames.includes(n)) { saveDriverNames([...driverNames, n]); setNewDriverName(''); } }}>
+        <input value={newDriverName} onChange={(e) => setNewDriverName(e.target.value)} placeholder="اسم سائق جديد" className={inp} />
+        <button type="submit" className="bg-zinc-700 text-white px-3 rounded-lg text-xs font-black shrink-0">إضافة</button>
+      </form>
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-5">
       {staffBox}
+      {driverBox}
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>
@@ -454,9 +481,9 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
               )}
               {(rep.waitingDriverCash || []).length > 0 && (
                 <div className="bg-red-950/40 border-2 border-red-500 rounded-2xl p-5 space-y-2">
-                  <h4 className="font-black text-red-300 text-lg">🛵 فيه {rep.waitingDriverCash.length} أوردر دليفري لسه النقدية ماوصلتش</h4>
-                  <p className="text-xs text-zinc-300 leading-5">روح على <strong className="text-white">الأوردرات النشطة</strong> ودوس "💵 استلمت النقدية" على كل أوردر أول ما السواق يسلّمك الفلوس. مش هتقدر تقفل الوردية قبل كده.</p>
-                  {rep.waitingDriverCash.map((w) => <div key={w.orderId} className="flex justify-between text-sm bg-[#050304] rounded-xl px-3 py-2"><span className="text-white font-black">#{w.receiptNo || w.orderId}</span><span className="text-orange-300 font-black">{money(w.due)}</span></div>)}
+                  <h4 className="font-black text-red-300 text-lg">🛵 لا تزال هناك {rep.waitingDriverCash.length} طلبات في تبويب التوصيل</h4>
+                  <p className="text-xs text-zinc-300 leading-5">أتمم كل طلب من تبويب <strong className="text-white">🛵 التوصيل</strong> بزر «تم التسليم والتحصيل» أولًا، فلا تُغلق الوردية قبل ذلك.</p>
+                  {rep.waitingDriverCash.map((w) => <div key={w.orderId} className="flex justify-between gap-2 text-sm bg-[#050304] rounded-xl px-3 py-2"><span className="text-white font-black">#{w.receiptNo || w.orderId}{w.driverName ? ` — ${w.driverName}` : ''}</span><span className="text-orange-300 font-black">{(w.feeOwed || 0) > 0 && !(w.collectDue > 0) ? `أجرة مستحقة للسائق ${money(w.feeOwed)}` : `المستحق تحصيله ${money(w.collectDue ?? w.due)}`}</span></div>)}
                 </div>
               )}
 
