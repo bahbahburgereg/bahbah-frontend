@@ -589,6 +589,7 @@ export const dayLines = (v, drawer) => {
   detail.filter((e) => !e.isAdvance).forEach((e) => {
     L.push([`· ${String(e.reason || '').trim()}${e.by ? ` (${e.by})` : ''}`, money(e.amount)]);
   });
+  L.push(['إجمالي المصروفات والسلف', money(n(v.expensesTotal) || advances + otherExpenses)]);
   if (n(v.cancelled) > 0) L.push([`ملغي (${v.cancelled})`, money(v.cancelledTotal)]);
   if (drawer) { L.push(['رصيد الافتتاح', money(v.openingCash)], ['المتوقع في الدرج', money(v.expectedCash)]); }
   return L;

@@ -164,15 +164,16 @@ const ReportBody = ({ order }) => {
       {num(r.cancelled) > 0 && row(`ملغي (${r.cancelled}) مش محسوب`, money(r.cancelledTotal))}
       </div>
 
-      {(r.expenses || []).length > 0 && (
-        <div className="rc-shift-block">
-        {section('المصروفات')}
-        {r.expenses.map((e, i) => <div key={i} className="rc-row rc-small"><span>- {e.reason} ({e.by})</span><span>{money(e.amount)}</span></div>)}
-        {advancesTotal > 0 && row('السلف', money(advancesTotal))}
-        {advancesTotal > 0 && otherExpensesTotal > 0 && row('مصروفات (من الدرج)', money(otherExpensesTotal))}
-        {row('إجمالي المصروفات', money(r.expensesTotal), 'rc-big')}
-        </div>
-      )}
+      <div className="rc-shift-block">
+      {section('السلف')}
+      {(r.expenses || []).filter((e) => e.category === 'advance' || /سلف/.test(String(e.reason || ''))).map((e, i) => <div key={i} className="rc-row rc-small"><span>- {e.reason} ({e.by})</span><span>{money(e.amount)}</span></div>)}
+      {row('إجمالي السلف', money(advancesTotal), 'rc-big')}
+      {section('المصروفات')}
+      {(r.expenses || []).filter((e) => !(e.category === 'advance' || /سلف/.test(String(e.reason || '')))).map((e, i) => <div key={i} className="rc-row rc-small"><span>- {e.reason} ({e.by})</span><span>{money(e.amount)}</span></div>)}
+      {row('إجمالي المصروفات', money(otherExpensesTotal), 'rc-big')}
+      <div className="rc-line" />
+      {row('إجمالي المصروفات والسلف', money(num(r.expensesTotal) || advancesTotal + otherExpensesTotal), 'rc-total')}
+      </div>
       <div className="rc-shift-block">
       {section('طرق الدفع')}
       {pays.cash !== undefined && row('كاش', money(cashSplit.cash))}
@@ -342,7 +343,7 @@ const Receipt80 = ({ order, type, cashierName }) => {
     <div id="receipt-print" dir="rtl">
       <style>{`
         #receipt-print { display: none; }
-        @page { margin: 0; }
+        @page { size: 80mm 2000mm; margin: 0; }
         @media print {
           body > *:not(#receipt-print) { display: none !important; }
           html, body { margin: 0 !important; padding: 0 !important; height: auto !important; background: #fff !important; }
@@ -743,7 +744,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         // سقف طول الصفحة حسب نوع الطباعة: الريسيتات القصيرة سقفها صغير
         // عشان أي قياس غلط ميعملش صفحة عملاقة تسحب ورق فاضي وتلف الريسيت
         const longPrint = ['report', 'day', 'kitchen-summary'].includes(printJob.type);
-        const capMm = longPrint ? 1500 : 400;
+        const capMm = longPrint ? 3000 : 400;
         let h = 0;
         if (el) {
           const measureStyle = document.createElement('style');
@@ -753,7 +754,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           el.classList.add('rc-measure');
           // الطول الحقيقي للعنصر نفسه — مش scrollHeight اللي ممكن يكبر
           // بسبب محتوى فايض أو طول الصفحة اللي وراه
-          h = el.getBoundingClientRect().height || el.offsetHeight || 0;
+          h = Math.max(el.getBoundingClientRect().height || 0, el.scrollHeight || 0, el.offsetHeight || 0);
           el.classList.remove('rc-measure');
           measureStyle.remove();
         }
@@ -761,7 +762,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         // حجم قديم عملاق من طبعة سابقة
         let pageStyle = document.getElementById('receipt-page-size');
         if (!pageStyle) { pageStyle = document.createElement('style'); pageStyle.id = 'receipt-page-size'; document.body.appendChild(pageStyle); }
-        const mm = Math.min(capMm, Math.max(120, Math.ceil(h * 25.4 / 96) + 6));
+        const mm = longPrint && h <= 0 ? 2000 : Math.min(capMm, Math.max(120, Math.ceil(h * 25.4 / 96) + 15));
         pageStyle.textContent = `@page { size: 80mm ${mm}mm; margin: 0; }`;
       } catch (e) {}
       try { window.print(); } catch (e) {}
@@ -771,7 +772,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
       setTimeout(() => setPrintJob(null), 300);
-    }, 50);
+    }, ['report', 'day', 'kitchen-summary'].includes(printJob.type) ? 350 : 50);
     return () => clearTimeout(t1);
   }, [printJob]);
 
