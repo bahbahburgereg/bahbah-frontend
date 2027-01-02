@@ -612,7 +612,7 @@ export const dayLines = (v, drawer) => {
   return L;
 };
 
-export const dayShiftSub = (s) => s.adminNoShift ? `${s.openedBy} · من غير وردية` : `${s.openedBy} · ${dayTime(s.openedAt)} ← ${s.isOpen ? 'لسه مفتوح' : dayTime(s.closedAt)}`;
+export const dayShiftSub = (s) => s.adminNoShift ? 'المدير' : `${s.openedBy} · ${dayTime(s.openedAt)} ← ${s.isOpen ? 'لسه مفتوح' : dayTime(s.closedAt)}`;
 // ملخص اليوم المختصر: صافي كاش الشيفتين (اللي اتضاف للدرج بعد المصروفات) والمتوقع في الدرج آخر اليوم — زي نص كفتة بالظبط
 export const dayCashSummary = (d) => {
   const sh = d.shifts || [];
@@ -627,7 +627,7 @@ export const dayText = (d) => {
     out.push('', `${s.label} (${dayShiftSub(s)})`);
     dayLines(s, true).forEach(([a, b]) => out.push(`${a}: ${b}`));
   });
-  if (d.outside) out.push('', `⚠️ ${d.outside.count} أوردر (${money(d.outside.total)}) من غير وردية، محسوبين في الإجمالي`);
+  if (d.outside) out.push('', `⚠️ ${d.outside.count} أوردر (${money(d.outside.total)}) خارج الورديات، محسوبين في الإجمالي`);
   out.push('', '━━━━━━━━', 'إجمالي اليوم');
   dayLines(d.totals || {}, false).forEach(([a, b]) => out.push(`${a}: ${b}`));
   const c = dayCashSummary(d);

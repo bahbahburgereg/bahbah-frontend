@@ -611,15 +611,15 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] bg-green-600 text-white font-black px-6 py-3 rounded-2xl shadow-2xl">{toast}</div>}
       {isAdmin && !editOrder && (
         <div className="absolute top-2 right-2 z-20 bg-amber-500/90 text-black text-[11px] font-black px-3 py-1.5 rounded-xl shadow">
-          {shift?.status === 'open' ? `أدمن: الأوردر هيتسجل في وردية ${shift.openedBy} المفتوحة` : shift?.status === 'closed' ? `أدمن: الأوردر هيتسجل في شيفت ${shift.openedBy} المقفول بتاع النهارده` : 'أدمن: تقدر تضرب من غير وردية'}
+          {shift?.status === 'open' ? `المدير: الأوردر هيتسجل في وردية ${shift.openedBy} المفتوحة` : shift?.status === 'closed' ? `المدير: الأوردر هيتسجل في شيفت ${shift.openedBy} المقفول` : 'المدير: الأوردر هيتسجل عند المدير'}
         </div>
       )}
 
       {!isAdmin && shiftOpen === false && !editOrder && (
         <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm rounded-2xl flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#100609] border border-[#FF4500]/60 rounded-2xl p-6 space-y-4 shadow-2xl">
-            <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 لازم تفتح وردية الأول</h3>
-            <p className="text-zinc-400 text-sm text-center">عشان الأوردرات والكاش يتحسبوا صح في تقرير الوردية.</p>
+            <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 لازم تفتح شيفت جديد لضرب أوردر جديد</h3>
+            <p className="text-zinc-400 text-sm text-center">التسجيل في الشيفت المقفول لحد ما شيفت جديد يفتح: سلفة ومصروف وتحصيل وتعديل من تبويبات التوصيل والوردية.</p>
             <OpenShiftForm authFetch={authFetch} onDone={onShiftOpened} />
           </div>
         </div>

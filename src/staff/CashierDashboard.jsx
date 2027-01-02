@@ -296,7 +296,7 @@ const DayReportBody = ({ order }) => {
           {lines(s, true)}
         </div>
       ))}
-      {d.outside && <div className="rc-note">⚠️ {d.outside.count} أوردر ({money(d.outside.total)}) من غير وردية، محسوبين في الإجمالي</div>}
+      {d.outside && <div className="rc-note">⚠️ {d.outside.count} أوردر ({money(d.outside.total)}) خارج الورديات، محسوبين في الإجمالي</div>}
       <div className="rc-day-block">
         <div className="rc-line" />
         <div className="rc-big rc-center">إجمالي اليوم</div>
@@ -1547,7 +1547,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const deliveryOrders = orders.filter(o => isOwnDelivery(o) && o.outForDeliveryAt && o.status !== 'completed' && o.status !== 'cancelled')
     .sort((a, b) => new Date(a.outForDeliveryAt) - new Date(b.outForDeliveryAt));
   const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled' && !(isOwnDelivery(o) && o.outForDeliveryAt));
-  const shiftOpen = isAdmin ? true : (shiftData ? !!shiftData.shift : null); // الأدمن عمره ما يتقفل بـ«لازم تفتح وردية»
+  const shiftOpen = isAdmin ? true : (shiftData ? (shiftData.shift?.status === 'open' && shiftData.isOwnShift !== false) : null); // ضرب أوردر جديد للكاشير بوردية مفتوحة باسمه بس؛ الشيفت المقفول للتسجيل والتحصيل
 
   const renderOrderCard = (ord) => {
     const missingData = missingCustomerData(ord);
@@ -1693,9 +1693,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         </h2>
         <div className="flex flex-wrap gap-2 items-center">
           {shiftData && (shiftData.shift ? (
-            <button type="button" onClick={() => setCashierTab('shift')} className={`${shiftData.shift.status === 'open' ? 'bg-green-600' : 'bg-amber-600'} text-white px-3 py-2 rounded-xl text-xs font-black`} title="سياق الوردية الحالي">{shiftData.shift.status === 'open' ? (shiftData.isOwnShift === false ? `🟢 وردية ${shiftData.shift.openedBy} المفتوحة` : `🟢 ورديتك: ${shiftData.shift.openedBy}`) : shiftData.shift.adminNoShift ? '🟡 أدمن (من غير وردية)' : `🟡 شيفت ${shiftData.shift.openedBy} المقفول — التسجيل فيه`}{` · درج ${money(shiftData.report?.expectedCash)}`}</button>
+            <button type="button" onClick={() => setCashierTab('shift')} className={`${shiftData.shift.status === 'open' ? 'bg-green-600' : 'bg-amber-600'} text-white px-3 py-2 rounded-xl text-xs font-black`} title="سياق الوردية الحالي">{shiftData.shift.status === 'open' ? (shiftData.isOwnShift === false ? `🟢 وردية ${shiftData.shift.openedBy} المفتوحة` : `🟢 ورديتك: ${shiftData.shift.openedBy}`) : shiftData.shift.adminNoShift ? '🟡 المدير' : `🟡 شيفت ${shiftData.shift.openedBy} المقفول — التسجيل فيه`}{` · درج ${money(shiftData.report?.expectedCash)}`}</button>
           ) : isAdmin ? (
-            <button type="button" onClick={() => setCashierTab('shift')} className="bg-amber-600 text-white px-3 py-2 rounded-xl text-xs font-black">🟡 أدمن: من غير وردية — تقدر تضرب وتحصّل</button>
+            <button type="button" onClick={() => setCashierTab('shift')} className="bg-amber-600 text-white px-3 py-2 rounded-xl text-xs font-black">🟡 المدير — تقدر تضرب وتحصّل</button>
           ) : (
             <button type="button" onClick={() => setCashierTab('shift')} className="bg-red-600 text-white px-3 py-2 rounded-xl text-xs font-black animate-pulse">🔴 مفيش وردية — افتح</button>
           ))}
