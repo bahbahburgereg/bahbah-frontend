@@ -669,6 +669,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const [archiveSearchDays, setArchiveSearchDays] = useState(null); // null = بلا بحث
   const [archiveSearching, setArchiveSearching] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState({}); // مفاتيح الطلبات المفتوحة في الأرشيف
+  const [deliveryOpen, setDeliveryOpen] = useState({}); // تفاصيل طلبات التوصيل المفتوحة
   const archiveSeqRef = useRef(0);
   const [printJob, setPrintJob] = useState(null);
   const [printTick, setPrintTick] = useState(0);
@@ -1730,11 +1731,26 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           byDriver.get(name).push(ord);
         });
         const groups = [...byDriver.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ar'));
+        const grand = deliveryOrders.reduce((acc, ord) => {
+          const st = deliverySettlementOf(ord);
+          return { collectDue: acc.collectDue + st.collectDue, feeOwed: acc.feeOwed + st.feeOwed };
+        }, { collectDue: 0, feeOwed: 0 });
+        const grandNet = Math.round((grand.collectDue - grand.feeOwed) * 100) / 100;
         return (
-          <div className="space-y-6">
-            <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-4">
-              <p className="font-black text-white text-lg">🛵 طلبات التوصيل الجارية</p>
-              <p className="text-zinc-400 text-sm mt-1">كل سائق وتحته الطلبات التي خرجت معه ولم تُتمَّ بعد. عند تسليم الطلب وتحصيل المستحق، اضغط «تم التسليم والتحصيل».</p>
+          <div className="space-y-5 max-w-5xl mx-auto w-full">
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-3">
+                <p className="text-xs font-bold text-zinc-400">طلبات بره</p>
+                <p className="text-2xl font-black text-white">{deliveryOrders.length}</p>
+              </div>
+              <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-3">
+                <p className="text-xs font-bold text-zinc-400">سائقين بره</p>
+                <p className="text-2xl font-black text-white">{groups.length}</p>
+              </div>
+              <div className="bg-green-800 rounded-2xl p-3">
+                <p className="text-xs font-bold text-green-100">{grandNet >= 0 ? 'إجمالي التحصيل' : 'إجمالي المستحق للسائقين'}</p>
+                <p className="text-2xl font-black text-white">{money(Math.abs(grandNet))}</p>
+              </div>
             </div>
             {groups.length === 0 ? (
               <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد طلبات توصيل جارية الآن ✨</p>
@@ -1745,63 +1761,80 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
               }, { collectDue: 0, feeOwed: 0 });
               const net = Math.round((totals.collectDue - totals.feeOwed) * 100) / 100;
               return (
-                <div key={driverName} className="space-y-3">
-                  <div className="flex flex-wrap justify-between items-center gap-2 bg-[#FF4500] text-white rounded-2xl px-5 py-3">
-                    <span className="font-black text-base sm:text-lg">🛵 السائق: {driverName} <span className="text-sm font-bold">({list.length} {list.length === 1 ? 'طلب' : 'طلبات'})</span></span>
-                    <span className="text-sm font-black">
-                      إجمالي المستحق تحصيله: {money(totals.collectDue)}
-                      {totals.feeOwed > 0 && <> · إجمالي الأجرة المستحقة للسائق: {money(totals.feeOwed)}</>}
-                      {' · '}{net >= 0 ? `الصافي المستحق تحصيله: ${money(net)}` : `الصافي المستحق للسائق: ${money(-net)}`}
-                    </span>
+                <div key={driverName} className="bg-[#100609] border-2 border-[#1F0A0E] rounded-2xl overflow-hidden">
+                  <div className="flex flex-wrap justify-between items-center gap-2 bg-[#1a0b10] px-5 py-3 border-b border-[#1F0A0E]">
+                    <div>
+                      <p className="font-black text-white text-lg">🛵 {driverName}</p>
+                      <p className="text-xs font-bold text-zinc-400">{list.length} {list.length === 1 ? 'طلب بره' : 'طلبات بره'}{totals.feeOwed > 0 ? ` · أجرة مستحقة له: ${money(totals.feeOwed)}` : ''}</p>
+                    </div>
+                    <div className="text-left">
+                      <p className="text-xs font-bold text-zinc-400">{net >= 0 ? 'يرجع للمحل' : 'يستحق من الدرج'}</p>
+                      <p className="text-2xl font-black text-green-400">{money(Math.abs(net))}</p>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div>
                     {list.map((ord) => {
                       const st = deliverySettlementOf(ord);
+                      const key = ord._id || ord.orderId;
+                      const open = !!deliveryOpen[key];
+                      const missing = missingCustomerData(ord);
+                      const address = ord.orderType === 'talabat' ? (ord.customerAddress || '') : `${ord.area || ord.zoneName || 'الشروق'}${ord.customerAddress ? ` — ${ord.customerAddress}` : ''}`;
                       return (
-                        <div key={ord._id || ord.orderId} className="bg-[#100609] border border-orange-500/50 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
-                          <div>
-                            <div className="flex justify-between items-center mb-3 border-b border-[#1F0A0E] pb-2">
-                              <span className="font-black text-[#FFB800] text-lg" dir="ltr">#{ord.shiftReceiptNo || ord.orderId}</span>
-                              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-orange-500/30 text-orange-300">🛵 مع السائق</span>
-                              {ord.orderType === 'talabat' && <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-zinc-700 text-zinc-200">🚗 طلبات — توصيل المطعم{ord.talabatNo ? ` · رقم طلبات: ${ord.talabatNo}` : ''}</span>}
+                        <div key={key} className="px-5 py-4 border-b border-[#1F0A0E] last:border-b-0">
+                          <div className="flex justify-between items-start gap-3">
+                            <div className="min-w-0">
+                              <p className="flex flex-wrap items-center gap-2">
+                                <span className="font-black text-white text-lg">طلب <span dir="ltr">#{ord.shiftReceiptNo || ord.orderId}</span></span>
+                                <span className={`text-xs px-2.5 py-1 rounded-full font-black ${ord.orderType === 'talabat' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300'}`}>{ord.orderType === 'talabat' ? 'طلبات — توصيل المطعم' : 'توصيل عادي'}</span>
+                              </p>
+                              <p className="text-sm text-zinc-200 mt-1">
+                                {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : 'عميل'}
+                                {ord.customerPhone && ord.customerPhone !== '-' ? <> · <span dir="ltr">{ord.customerPhone}</span></> : ''}
+                              </p>
+                              <p className="text-xs text-zinc-400 mt-0.5 truncate">{address} · خرج {dayTime(ord.outForDeliveryAt)} · {payText(ord) || '—'}</p>
                             </div>
-                            <div className="text-sm space-y-1 mb-4 text-zinc-300">
-                              {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' && <p>👤 <strong className="text-white">{ord.customerName}</strong></p>}
-                              {ord.customerPhone && ord.customerPhone !== '-' && <p>📞 <strong className="text-white" dir="ltr">{ord.customerPhone}</strong></p>}
-                              <p>📍 <span className="text-zinc-400 text-xs">{ord.orderType === 'talabat' ? (ord.customerAddress || '') : `${ord.area || ord.zoneName || 'الشروق'}${ord.customerAddress ? ` — ${ord.customerAddress}` : ''}`}</span></p>
-                              <p>🕒 <span className="text-zinc-400 text-xs">خرج للتوصيل: {dayTime(ord.outForDeliveryAt)}</span></p>
+                            <div className="text-left shrink-0">
+                              <p className="text-xs font-bold text-zinc-400">{st.collectDue > 0 ? 'هيحصّل' : 'أجرة مستحقة له'}</p>
+                              <p className="text-2xl font-black text-[#FFB800]">{money(st.collectDue > 0 ? st.collectDue : st.feeOwed)}</p>
                             </div>
-                            <div className="bg-[#050304] p-3 rounded-xl border border-[#1F0A0E] mb-4 space-y-1 max-h-36 overflow-y-auto">
-                              {(ord.items || []).map((it, idx) => (
-                                <div key={idx} className="flex justify-between text-xs">
-                                  <span className="text-white font-medium">{it.quantity}× {it.name}</span>
-                                  <span className="text-[#FFB800]">{it.price * it.quantity} ج</span>
-                                </div>
-                              ))}
+                          </div>
+                          {missing.length > 0 && (
+                            <div className="space-y-2 mt-3">
+                              <p className="bg-red-500/10 border border-red-500/40 text-red-400 rounded-xl px-3 py-2 text-xs font-black">لا يمكن إتمام الطلب قبل استكمال: {missing.join('، ')}</p>
+                              <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition">استكمال البيانات</button>
                             </div>
-                            <div className="space-y-1 text-sm border-t border-[#1F0A0E] pt-3 mb-4">
-                              <div className="flex justify-between"><span className="text-zinc-400">إجمالي الطلب</span><span className="font-black text-white">{money(ord.grandTotal)}</span></div>
+                          )}
+                          <div className="flex gap-2 flex-wrap mt-3">
+                            <button type="button" disabled={missing.length > 0 || actingKey === `${key}::completed`} onClick={() => completeDeliveryOrder(ord)} className="flex-[2] min-w-[170px] bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ تم التسليم والتحصيل</button>
+                            <button type="button" onClick={() => requestPrint(ord, 'customer')} className="flex-[1.4] min-w-[150px] bg-blue-700 hover:bg-blue-800 text-white py-3 rounded-xl text-sm font-black transition">🧾 طباعة إيصال العميل</button>
+                            <button type="button" onClick={() => setDeliveryOpen((m) => ({ ...m, [key]: !m[key] }))} className="flex-1 min-w-[90px] bg-zinc-800 hover:bg-zinc-700 text-white py-3 rounded-xl text-sm font-black transition">{open ? 'إخفاء التفاصيل' : 'التفاصيل'}</button>
+                          </div>
+                          {open && (
+                            <div className="mt-3 bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm space-y-2">
+                              {ord.orderType === 'talabat' && ord.talabatNo ? <div className="flex justify-between"><span className="text-zinc-400">رقم طلبات</span><span className="font-black text-white" dir="ltr">{ord.talabatNo}</span></div> : null}
+                              <div className="space-y-1 max-h-36 overflow-y-auto">
+                                {(ord.items || []).map((it, idx) => (
+                                  <div key={idx} className="flex justify-between text-xs">
+                                    <span className="text-white font-medium">{it.quantity}× {it.name}</span>
+                                    <span className="text-[#FFB800]">{it.price * it.quantity} ج</span>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex justify-between border-t border-[#1F0A0E] pt-2"><span className="text-zinc-400">إجمالي الطلب</span><span className="font-black text-white">{money(ord.grandTotal)}</span></div>
                               <div className="flex justify-between"><span className="text-zinc-400">طريقة الدفع</span><span className="font-bold text-white">{payText(ord) || '—'}</span></div>
                               <div className="flex justify-between"><span className="text-zinc-400">{ord.orderType === 'talabat' ? 'أجرة السائق' : 'أجرة التوصيل'}</span><span className="font-bold text-white">{money(st.fee)}</span></div>
                               {ord.orderType === 'talabat' && Number(ord.talabatDeliveryFee) > 0 && <div className="flex justify-between"><span className="text-zinc-400">رسوم التوصيل في الإيصال</span><span className="font-bold text-white">{money(ord.talabatDeliveryFee)}</span></div>}
-                              <div className="flex justify-between text-base"><span className="font-black text-orange-300">المبلغ المستحق تحصيله</span><span className="font-black text-orange-300">{money(st.collectDue)}</span></div>
-                              {st.feeOwed > 0 && <div className="flex justify-between text-base"><span className="font-black text-green-400">أجرة التوصيل المستحقة للسائق</span><span className="font-black text-green-400">{money(st.feeOwed)}</span></div>}
+                              <div className="flex justify-between"><span className="font-black text-orange-300">المبلغ المستحق تحصيله</span><span className="font-black text-orange-300">{money(st.collectDue)}</span></div>
+                              {st.feeOwed > 0 && <div className="flex justify-between"><span className="font-black text-green-400">أجرة التوصيل المستحقة للسائق</span><span className="font-black text-green-400">{money(st.feeOwed)}</span></div>}
                               {ord.orderType !== 'talabat' && st.fee > 0 && st.feeOwed === 0 && <p className="text-[11px] text-zinc-500 font-bold">يحتفظ السائق بأجرة التوصيل، والمستحق تحصيله هو ثمن الطعام فقط.</p>}
                               {ord.orderType !== 'talabat' && st.feeOwed > 0 && <p className="text-[11px] text-zinc-500 font-bold">الدفع إلكتروني: أجرة التوصيل مستحقة للسائق من الدرج عند رجوعه، وتُسجَّل مصروفًا مرة واحدة عند «تم التسليم والتحصيل».</p>}
                               {ord.orderType === 'talabat' && <p className="text-[11px] text-zinc-500 font-bold">يُحصَّل النقد كاملًا، وتُسجَّل أجرة السائق خروجًا من الدرج مرة واحدة عند الإتمام.</p>}
-                              {missingCustomerData(ord).length > 0 && (
-                                <div className="space-y-2 pt-1">
-                                  <p className="bg-red-500/10 border border-red-500/40 text-red-400 rounded-xl px-3 py-2 text-xs font-black">لا يمكن إتمام الطلب قبل استكمال: {missingCustomerData(ord).join('، ')}</p>
-                                  <button type="button" onClick={() => openCustModal(ord)} className="w-full py-2.5 rounded-xl text-sm font-black border-2 border-[#FF4500] bg-[#050304] text-[#FFB800] hover:border-[#FFB800] transition">استكمال البيانات</button>
-                                </div>
-                              )}
+                              <div className="flex gap-2 flex-wrap pt-1">
+                                <button type="button" onClick={() => setPayModal(ord)} className="flex-1 min-w-[140px] py-2.5 rounded-xl text-sm font-black border border-green-500/40 bg-green-500/10 text-green-300 hover:bg-green-500/20 transition">💳 تغيير طريقة الدفع</button>
+                                <button type="button" onClick={() => startCancel(ord)} className="flex-1 min-w-[120px] py-2.5 rounded-xl text-sm font-black border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 transition">✖ إلغاء الطلب</button>
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex gap-2 flex-wrap">
-                            <button type="button" disabled={missingCustomerData(ord).length > 0 || actingKey === `${ord._id || ord.orderId}::completed`} onClick={() => completeDeliveryOrder(ord)} className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ تم التسليم والتحصيل</button>
-                            <button type="button" onClick={() => requestPrint(ord, 'customer')} title="طباعة إيصال العميل" className="text-white bg-zinc-700 hover:bg-zinc-600 px-3 rounded-xl text-sm font-bold">🧾</button>
-                            <button type="button" onClick={() => startCancel(ord)} title="إلغاء الطلب" className="text-red-300 bg-red-500/15 hover:bg-red-500/30 px-3 rounded-xl text-xs font-bold">✖ إلغاء</button>
-                          </div>
+                          )}
                         </div>
                       );
                     })}
