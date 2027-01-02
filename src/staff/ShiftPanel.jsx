@@ -194,6 +194,7 @@ const DayReportCard = ({ authFetch, isAdmin, requestPrint, card, inp }) => {
 export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closedShifts, refreshClosed, requestPrint, activeCount }) => {
   const shift = shiftData?.shift;
   const rep = shiftData?.report;
+  const isOwnShift = shiftData?.isOwnShift !== false; // وردية كاشير تاني/شيفت مقفول: الأدمن يسجل فيه بس ما يقفلوش
 
   const [mv, setMv] = useState({ type: 'out', kind: 'expense', amount: '', reason: '', recipient: '' });
   const [staffNames, setStaffNames] = useState([]);
@@ -335,7 +336,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
       {!shift ? (
         <div className="max-w-md mx-auto bg-[#100609] border border-[#FF4500]/50 rounded-2xl p-6 space-y-4">
           <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 مفيش وردية مفتوحة</h3>
-          <p className="text-zinc-400 text-sm text-center">افتح وردية عشان تقدر تبيع من الكاشير ويتحسب الدرج والتقارير.</p>
+          <p className="text-zinc-400 text-sm text-center">{isAdmin ? 'أنت أدمن: تقدر تضرب أوردرات وتحصّل التوصيل وتسجل سلف/مصروفات من غير ما تفتح وردية. فتح وردية هنا اختياري بس.' : 'افتح وردية عشان تقدر تبيع من الكاشير ويتحسب الدرج والتقارير.'}</p>
           <OpenShiftForm authFetch={authFetch} onDone={async () => { await refreshShift(); await refreshClosed(); }} pendingHandover={shiftData?.pendingHandover || null} />
         </div>
       ) : (
@@ -344,15 +345,16 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
           <div className="bg-[#100609] border border-green-600/50 rounded-2xl p-4 md:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="font-black text-green-400 text-lg">🟢 وردية مفتوحة</p>
+                <p className="font-black text-green-400 text-lg">{shift.status === 'open' ? '🟢 وردية مفتوحة' : shift.adminNoShift ? '🟡 أدمن (من غير وردية)' : '🟡 شيفت مقفول — التسجيل فيه'}</p>
                 <p className="text-zinc-300 text-sm mt-1">فتحها <strong className="text-white">{shift.openedBy}</strong> · {fmtDT(shift.openedAt)}{` · افتتاح ${money(shift.openingCash)}`}</p>
+                {isAdmin && !isOwnShift && <p className="text-amber-300 text-xs font-black mt-1">{shift.status === 'open' ? 'أوردراتك وحركاتك هتتسجل في الوردية المفتوحة دي، وتقفيلها على الكاشير صاحبها.' : 'التحصيل والحركات هتتسجل ف الشيفت ال اتقفل نفسه وتقريره هيتحدث، من غير وردية جديدة.'}</p>}
               </div>
               <button type="button" onClick={refreshShift} className="bg-zinc-700 text-white px-4 py-2 rounded-xl text-sm font-bold">🔄 تحديث</button>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <button type="button" onClick={printNet} disabled={!rep} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white py-3 rounded-xl font-black text-sm">🖨️ اطبع ملخص المبيعات<span className="block text-[11px] font-bold text-blue-100">من غير ما تقفل الوردية</span></button>
               <button type="button" onClick={printKitchen} disabled={!rep} className="col-span-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl font-black text-sm">🍳 🖨️ جرد المطبخ<span className="block text-[11px] font-bold text-green-100">كميات بس من غير فلوس — لحد دلوقتي، من غير تقفيل</span></button>
-              <button type="button" onClick={() => setCloseOpen(true)} className="bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-black text-sm">🔒 تقفيل الوردية<span className="block text-[11px] font-bold text-red-100">وطباعة تقرير الوردية</span></button>
+              {isOwnShift && shift.status === 'open' && <button type="button" onClick={() => setCloseOpen(true)} className="bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-black text-sm">🔒 تقفيل الوردية<span className="block text-[11px] font-bold text-red-100">وطباعة تقرير الوردية</span></button>}
             </div>
           </div>
 
@@ -565,7 +567,7 @@ export const ShiftPanel = ({ authFetch, isAdmin, shiftData, refreshShift, closed
       {isAdmin && <PeriodReportPanel authFetch={authFetch} card={card} inp={inp} />}
 
       {/* نافذة التقفيل */}
-      {closeOpen && shift && (
+      {closeOpen && shift && isOwnShift && shift.status === 'open' && (
         <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => !closeBusy && setCloseOpen(false)}>
           <div dir="rtl" className="bg-[#100609] border border-red-500/60 rounded-2xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-xl font-black text-red-400">🔒 تقفيل الوردية</h3>

@@ -612,7 +612,7 @@ export const dayLines = (v, drawer) => {
   return L;
 };
 
-export const dayShiftSub = (s) => `${s.openedBy} · ${dayTime(s.openedAt)} ← ${s.isOpen ? 'لسه مفتوح' : dayTime(s.closedAt)}`;
+export const dayShiftSub = (s) => s.adminNoShift ? `${s.openedBy} · من غير وردية` : `${s.openedBy} · ${dayTime(s.openedAt)} ← ${s.isOpen ? 'لسه مفتوح' : dayTime(s.closedAt)}`;
 // ملخص اليوم المختصر: صافي كاش الشيفتين (اللي اتضاف للدرج بعد المصروفات) والمتوقع في الدرج آخر اليوم — زي نص كفتة بالظبط
 export const dayCashSummary = (d) => {
   const sh = d.shifts || [];

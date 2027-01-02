@@ -468,7 +468,7 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   const submit = async () => {
     if (editOrder) return submitEdit();
     if (busy) return;
-    if (shiftOpen === false) return alert('افتح وردية أولًا');
+    if (!isAdmin && shiftOpen === false) return alert('افتح وردية أولًا');
     if (cart.length === 0) return alert('الطلب فارغ');
     if (orderType === 'talabat' && !talabatNo.trim()) return alert('⚠️ رقم طلب طلبات إلزامي');
     if (orderType === 'talabat' && talabatDelivery === 'own' && !(Number(talabatDriverFee) > 0)) return alert('اكتب أجرة السائق لطلب طلبات (توصيل المطعم)');
@@ -609,8 +609,13 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
   return (
     <div dir="rtl" className="relative flex gap-3 items-stretch" style={{ height: 'calc(100vh - 128px)', minHeight: 560 }}>
       {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] bg-green-600 text-white font-black px-6 py-3 rounded-2xl shadow-2xl">{toast}</div>}
+      {isAdmin && !editOrder && (
+        <div className="absolute top-2 right-2 z-20 bg-amber-500/90 text-black text-[11px] font-black px-3 py-1.5 rounded-xl shadow">
+          {shift?.status === 'open' ? `أدمن: الأوردر هيتسجل في وردية ${shift.openedBy} المفتوحة` : shift?.status === 'closed' ? `أدمن: الأوردر هيتسجل في شيفت ${shift.openedBy} المقفول بتاع النهارده` : 'أدمن: تقدر تضرب من غير وردية'}
+        </div>
+      )}
 
-      {shiftOpen === false && !editOrder && (
+      {!isAdmin && shiftOpen === false && !editOrder && (
         <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm rounded-2xl flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#100609] border border-[#FF4500]/60 rounded-2xl p-6 space-y-4 shadow-2xl">
             <h3 className="text-xl font-black text-[#FFB800] text-center">🕒 لازم تفتح وردية الأول</h3>
@@ -963,4 +968,4 @@ export const PosScreen = ({ authFetch, isAdmin, onCreated, shiftOpen, onShiftOpe
       )}
     </div>
   );
-};  
+};

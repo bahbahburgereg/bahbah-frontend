@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { API_BASE, LIGHT_THEME_CSS, POS_PAYS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
+import { API_BASE, LIGHT_THEME_CSS, RESTAURANT_NAME, RESTAURANT_PHONE, TYPE_LABELS, authRequest, cashPartOf, clearSession, cashSplitOf, dayCashSummary, dayLabelOf, dayLines, dayShiftSub, dayTime, deliveryEtaOf, discountLabel, fmtDT, isEgMobile, money, normalizeEgPhoneInput, normalizePhoneDigits, orderMapUrl, payText, playChatSound, readSession, saveSession, splitError, stripMoney, typeLabel } from '../shared';
 
 // توجيه تبويب التوصيل: التوصيل العادي وطلبات «توصيل المطعم» فقط يخرجان مع سائق
 // المطعم إلى تبويب التوصيل. طلبات «توصيل طلبات» يُتمَّ مباشرة ويذهب إلى الأرشيف.
@@ -38,6 +38,46 @@ const deliverySettlementOf = (ord) => {
   const fee = Number(ord?.deliveryFee) || 0;
   const net = Math.round((cash - fee) * 100) / 100;
   return { fee, cash, net, collectDue: Math.max(0, net), feeOwed: Math.max(0, -net) };
+};
+// تسميات فصحى لطرق الدفع في تبويب التوصيل وملخص السائق
+const PAY_LABELS_FUSHA = { cash: 'نقدًا', visa: 'فيزا', instapay: 'إنستاباي', wallet: 'محفظة' };
+const payLabelOf = (ord) => {
+  if (Array.isArray(ord?.paymentSplit) && ord.paymentSplit.length) {
+    return ord.paymentSplit.map((x) => `${PAY_LABELS_FUSHA[x.method] || x.method} ${money(x.amount)}`).join(' + ');
+  }
+  return PAY_LABELS_FUSHA[ord?.paymentMethod] || ord?.paymentMethod || '';
+};
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+// ملخص سائق واحد: نفس حساب «يرجع للمحل» على الشاشة حرفيًا
+// (صافي = مجموع المستحق تحصيله − مجموع الأجرة المستحقة)، وتستخدمه الشاشة
+// والطباعة معًا حتى تتطابق الأرقام دائمًا بعد أي تعديل أو تغيير دفع.
+const driverSummaryOf = (list) => {
+  const rows = (list || []).map((ord) => {
+    const st = deliverySettlementOf(ord);
+    const total = r2(ord?.grandTotal);
+    const parts = Array.isArray(ord?.paymentSplit) && ord.paymentSplit.length
+      ? ord.paymentSplit.map((x) => ({ method: x.method, amount: r2(x.amount) }))
+      : (ord?.paymentMethod ? [{ method: ord.paymentMethod, amount: total }] : []);
+    return { ord, st, total, parts };
+  });
+  const byMethod = { cash: 0, visa: 0, instapay: 0, wallet: 0, other: 0 };
+  rows.forEach(({ parts }) => parts.forEach(({ method, amount }) => {
+    if (byMethod[method] === undefined) byMethod.other = r2(byMethod.other + amount);
+    else byMethod[method] = r2(byMethod[method] + amount);
+  }));
+  const collectDue = r2(rows.reduce((a, x) => a + x.st.collectDue, 0));
+  const feeOwed = r2(rows.reduce((a, x) => a + x.st.feeOwed, 0));
+  return {
+    rows,
+    count: rows.length,
+    byMethod,
+    cashTotal: byMethod.cash,
+    nonCashTotal: r2(byMethod.visa + byMethod.instapay + byMethod.wallet + byMethod.other),
+    feeTotal: r2(rows.reduce((a, x) => a + x.st.fee, 0)),
+    collectDue,
+    feeOwed,
+    net: r2(collectDue - feeOwed),
+  };
 };
 import { QrSvg, SplitEditor, StaffLogin } from './shared';
 import { PosScreen } from './PosScreen';
@@ -315,6 +355,55 @@ const RECEIPT_CSS = `
 #receipt-print .rc-day .rc-row, #receipt-print .rc-shift .rc-row { break-inside: avoid; }
 `;
 
+// ملخص السائق للطباعة الحرارية: طلباته التي خرج بها، وطريقة دفع كل طلب،
+// والمستحق تحصيله، ثم الإجماليات والسطر الأخير: يُحصَّل منه أو يُدفع له.
+const DriverSummaryBody = ({ summary }) => {
+  const list = summary?.orders || [];
+  const sum = driverSummaryOf(list);
+  const printedAt = summary?.printedAt ? new Date(summary.printedAt) : new Date();
+  const row = (a, b, cls = '') => <div className={`rc-row ${cls}`}><span>{a}</span><span>{b}</span></div>;
+  return (
+    <>
+      <div className="rc-center">
+        <h1 className="rc-title">{RESTAURANT_NAME}</h1>
+        <p className="rc-big">ملخص التوصيل</p>
+        <p className="rc-big">🛵 السائق: {summary?.driverName || 'سائق غير محدد'}</p>
+        <p className="rc-sub">{printedAt.toLocaleDateString('ar-EG')} · {printedAt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</p>
+      </div>
+      <div className="rc-line" />
+      {row('عدد الطلبات', sum.count, 'rc-big')}
+      <div className="rc-line" />
+      {sum.rows.map(({ ord, st, total }) => (
+        <div key={ord._id || ord.orderId} style={{ breakInside: 'avoid', padding: '4px 0', borderBottom: '1px dotted #000' }}>
+          <div className="rc-row rc-big">
+            <span>طلب <span dir="ltr">#{ord.shiftReceiptNo || ord.orderId}</span>{ord.orderType === 'talabat' ? ' — طلبات (توصيل المطعم)' : ''}</span>
+            <span>{money(total)}</span>
+          </div>
+          <div className="rc-row"><span>{ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : 'عميل'}</span><span>{payLabelOf(ord) || '—'}</span></div>
+          {row('إجمالي الطلب', money(total))}
+          {row('هيحصّل', money(st.collectDue), 'rc-big')}
+          {st.feeOwed > 0 && row('أجرة مستحقة للسائق', money(st.feeOwed))}
+        </div>
+      ))}
+      <div className="rc-line" />
+      {row('إجمالي الكاش', money(sum.cashTotal), 'rc-big')}
+      {sum.byMethod.visa > 0 && row('إجمالي الفيزا', money(sum.byMethod.visa), 'rc-big')}
+      {sum.byMethod.instapay > 0 && row('إجمالي إنستاباي', money(sum.byMethod.instapay), 'rc-big')}
+      {sum.byMethod.wallet > 0 && row('إجمالي المحفظة', money(sum.byMethod.wallet), 'rc-big')}
+      {sum.byMethod.other > 0 && row('إجمالي غير النقدي', money(sum.byMethod.other), 'rc-big')}
+      {row('إجمالي أجرة التوصيل', money(sum.feeTotal), 'rc-big')}
+      <div className="rc-line" />
+      <div className="rc-note rc-center">
+        {sum.net > 0
+          ? <>يُحصَّل من السائق: {money(sum.net)}</>
+          : sum.net < 0
+            ? <>يُدفع للسائق من الدرج: {money(Math.abs(sum.net))}</>
+            : <>لا يُحصَّل من السائق ولا يُدفع له: {money(0)}</>}
+      </div>
+    </>
+  );
+};
+
 const Receipt80 = ({ order, type, cashierName }) => {
   if (!order) return null;
   const items = order.items || [];
@@ -351,7 +440,9 @@ ${RECEIPT_CSS}
         }
       `}</style>
 
-      {type === 'day' ? (
+      {type === 'driver-summary' ? (
+        <DriverSummaryBody summary={order.driverSummary} />
+      ) : type === 'day' ? (
         <DayReportBody order={order} />
       ) : type === 'report' ? (
         <ReportBody order={order} />
@@ -600,6 +691,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const [editingOrder, setEditingOrder] = useState(null);
+  const editReturnTabRef = useRef(null); // الرجوع لتبويب التوصيل بعد تعديل طلب خرج مع السائق
   const [etaZones, setEtaZones] = useState([]); // مناطق التوصيل (لاقتراح وقت تلقائي في خانة وقت التوصيل)
   const [cashierTab, setCashierTab] = useState(initialTab === 'archive' ? 'active' : initialTab); // pos | active | shift | archive | delivery | stock | staff | chat
   const [soundReady, setSoundReady] = useState(false);
@@ -746,7 +838,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         const el = document.getElementById('receipt-print');
         // سقف طول الصفحة حسب نوع الطباعة: الريسيتات القصيرة سقفها صغير
         // عشان أي قياس غلط ميعملش صفحة عملاقة تسحب ورق فاضي وتلف الريسيت
-        const longPrint = ['report', 'day', 'kitchen-summary'].includes(printJob.type);
+        const longPrint = ['report', 'day', 'kitchen-summary', 'driver-summary'].includes(printJob.type);
         const capMm = longPrint ? 3000 : 400;
         let h = 0;
         if (el) {
@@ -770,12 +862,12 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
-      if (printJob.type !== 'report' && token && !printJob.order?.offline && (printJob.order?._id || printJob.order?.orderId)) {
+      if (!['report', 'day', 'kitchen-summary', 'driver-summary'].includes(printJob.type) && token && !printJob.order?.offline && (printJob.order?._id || printJob.order?.orderId)) {
         const printId = printJob.order._id || printJob.order.orderId;
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
       setTimeout(() => setPrintJob(null), 300);
-    }, ['report', 'day', 'kitchen-summary'].includes(printJob.type) ? 350 : 50);
+    }, ['report', 'day', 'kitchen-summary', 'driver-summary'].includes(printJob.type) ? 350 : 50);
     return () => clearTimeout(t1);
   }, [printJob]);
 
@@ -1244,12 +1336,16 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     if (payBusyRef.current) return;
     payBusyRef.current = true;
     setPayBusy(true);
+    // تحديث فوري على الشاشة: هيحصّل ويرجع للمحل يتحسبوا من جديد في نفس اللحظة،
+    // ثم يأتي تأكيد الخادم. أجرة التوصيل لا تتحرك من الدرج إلا عند التحصيل.
+    setOrders((prev) => prev.map((o) => (String(o._id || o.orderId) === String(ord._id || ord.orderId) ? { ...o, paymentMethod: method, paymentSplit: undefined } : o)));
     try {
       const res = await authFetch(`/api/pos/orders/${ord._id || ord.orderId}`, { method: 'PUT', body: JSON.stringify({ paymentMethod: method }) });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) return alert(d.error || 'تعذر تغيير طريقة الدفع');
+      if (!res.ok) { fetchOrders(); return alert(d.error || 'تعذر تغيير طريقة الدفع'); }
+      if (d.order) setOrders((prev) => prev.map((o) => (String(o._id || o.orderId) === String(d.order._id || d.order.orderId) ? d.order : o)));
       fetchOrders(); refreshShift();
-    } catch (err) { if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر'); }
+    } catch (err) { fetchOrders(); if (err.message !== 'unauthorized') alert('تعذر الاتصال بالسيرفر'); }
     finally { payBusyRef.current = false; setPayBusy(false); }
   };
 
@@ -1379,7 +1475,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   // بعد حفظ تعديل أوردر: نطبع ورقة المطبخ لو الأصناف اتغيّرت، ونسأل عن فاتورة العميل
   const handleOrderEdited = (ord, info) => {
     setEditingOrder(null);
-    if (info && info.changed === false) return;
+    // طلب خرج مع السائق يبقى معه (لا يتغير السائق ولا وقت الخروج) ونرجع لتبويب التوصيل
+    if (editReturnTabRef.current) { setCashierTab(editReturnTabRef.current); editReturnTabRef.current = null; }
+    if (info && info.changed === false) { fetchOrders(); return; }
     if (info && info.itemsChanged && autoPrintRef.current) requestPrint(ord, 'kitchen');
     if (window.confirm('اطبع فاتورة العميل المعدّلة؟')) requestPrint(ord, 'customer');
     fetchOrders();
@@ -1449,7 +1547,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   const deliveryOrders = orders.filter(o => isOwnDelivery(o) && o.outForDeliveryAt && o.status !== 'completed' && o.status !== 'cancelled')
     .sort((a, b) => new Date(a.outForDeliveryAt) - new Date(b.outForDeliveryAt));
   const activeOrders = orders.filter(o => o.status !== 'completed' && o.status !== 'cancelled' && !(isOwnDelivery(o) && o.outForDeliveryAt));
-  const shiftOpen = shiftData ? !!shiftData.shift : null;
+  const shiftOpen = isAdmin ? true : (shiftData ? !!shiftData.shift : null); // الأدمن عمره ما يتقفل بـ«لازم تفتح وردية»
 
   const renderOrderCard = (ord) => {
     const missingData = missingCustomerData(ord);
@@ -1595,7 +1693,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         </h2>
         <div className="flex flex-wrap gap-2 items-center">
           {shiftData && (shiftData.shift ? (
-            <button type="button" onClick={() => setCashierTab('shift')} className="bg-green-600 text-white px-3 py-2 rounded-xl text-xs font-black" title="الوردية المفتوحة">🟢 ورديتك: {shiftData.shift.openedBy}{` · درج ${money(shiftData.report?.expectedCash)}`}</button>
+            <button type="button" onClick={() => setCashierTab('shift')} className={`${shiftData.shift.status === 'open' ? 'bg-green-600' : 'bg-amber-600'} text-white px-3 py-2 rounded-xl text-xs font-black`} title="سياق الوردية الحالي">{shiftData.shift.status === 'open' ? (shiftData.isOwnShift === false ? `🟢 وردية ${shiftData.shift.openedBy} المفتوحة` : `🟢 ورديتك: ${shiftData.shift.openedBy}`) : shiftData.shift.adminNoShift ? '🟡 أدمن (من غير وردية)' : `🟡 شيفت ${shiftData.shift.openedBy} المقفول — التسجيل فيه`}{` · درج ${money(shiftData.report?.expectedCash)}`}</button>
+          ) : isAdmin ? (
+            <button type="button" onClick={() => setCashierTab('shift')} className="bg-amber-600 text-white px-3 py-2 rounded-xl text-xs font-black">🟡 أدمن: من غير وردية — تقدر تضرب وتحصّل</button>
           ) : (
             <button type="button" onClick={() => setCashierTab('shift')} className="bg-red-600 text-white px-3 py-2 rounded-xl text-xs font-black animate-pulse">🔴 مفيش وردية — افتح</button>
           ))}
@@ -1629,7 +1729,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         {tabBtn('chat', `💬 رسايل العملاء${chatUnreadTotal > 0 ? ` (${chatUnreadTotal})` : ''}`)}
       </div>
 
-      {cashierTab === 'pos' && <PosScreen authFetch={authFetch} isAdmin={isAdmin} onCreated={(o) => { handlePosCreated(o); if (!o.offline) refreshShift(); }} shiftOpen={shiftOpen} onShiftOpened={refreshShift} shift={shiftData?.shift || null} onOfflineUploaded={handleOfflineUploaded} editOrder={editingOrder} onEditFinished={() => setEditingOrder(null)} onEditSaved={handleOrderEdited} />}
+      {cashierTab === 'pos' && <PosScreen authFetch={authFetch} isAdmin={isAdmin} onCreated={(o) => { handlePosCreated(o); if (!o.offline) refreshShift(); }} shiftOpen={shiftOpen} onShiftOpened={refreshShift} shift={shiftData?.shift || null} onOfflineUploaded={handleOfflineUploaded} editOrder={editingOrder} onEditFinished={() => { setEditingOrder(null); if (editReturnTabRef.current) { setCashierTab(editReturnTabRef.current); editReturnTabRef.current = null; } }} onEditSaved={handleOrderEdited} />}
 
       {cashierTab === 'active' && (
         activeOrders.length === 0 ? (
@@ -1731,13 +1831,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
           byDriver.get(name).push(ord);
         });
         const groups = [...byDriver.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ar'));
-        const grand = deliveryOrders.reduce((acc, ord) => {
-          const st = deliverySettlementOf(ord);
-          return { collectDue: acc.collectDue + st.collectDue, feeOwed: acc.feeOwed + st.feeOwed };
-        }, { collectDue: 0, feeOwed: 0 });
-        const grandNet = Math.round((grand.collectDue - grand.feeOwed) * 100) / 100;
+        const grandNet = driverSummaryOf(deliveryOrders).net;
         return (
           <div className="space-y-5 max-w-5xl mx-auto w-full">
+            {isAdmin && <p className="bg-amber-500/15 border border-amber-500/50 text-amber-200 rounded-xl px-4 py-2 text-sm font-black text-center">التحصيل هيتسجل ف الشيفت ال اتقفل نفسه — فلوسه وأجرة السائق في تقريره ومتوقع الدرج، مش وردية جديدة.</p>}
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="bg-[#100609] border border-[#1F0A0E] rounded-2xl p-3">
                 <p className="text-xs font-bold text-zinc-400">طلبات بره</p>
@@ -1755,11 +1852,8 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
             {groups.length === 0 ? (
               <p className="text-zinc-500 text-center py-20 text-xl bg-[#100609] border border-[#1F0A0E] rounded-2xl">لا توجد طلبات توصيل جارية الآن ✨</p>
             ) : groups.map(([driverName, list]) => {
-              const totals = list.reduce((acc, ord) => {
-                const st = deliverySettlementOf(ord);
-                return { collectDue: acc.collectDue + st.collectDue, feeOwed: acc.feeOwed + st.feeOwed };
-              }, { collectDue: 0, feeOwed: 0 });
-              const net = Math.round((totals.collectDue - totals.feeOwed) * 100) / 100;
+              const totals = driverSummaryOf(list);
+              const net = totals.net;
               return (
                 <div key={driverName} className="bg-[#100609] border-2 border-[#1F0A0E] rounded-2xl overflow-hidden">
                   <div className="flex flex-wrap justify-between items-center gap-2 bg-[#1a0b10] px-5 py-3 border-b border-[#1F0A0E]">
@@ -1767,9 +1861,12 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                       <p className="font-black text-white text-lg">🛵 {driverName}</p>
                       <p className="text-xs font-bold text-zinc-400">{list.length} {list.length === 1 ? 'طلب بره' : 'طلبات بره'}{totals.feeOwed > 0 ? ` · أجرة مستحقة له: ${money(totals.feeOwed)}` : ''}</p>
                     </div>
-                    <div className="text-left">
-                      <p className="text-xs font-bold text-zinc-400">{net >= 0 ? 'يرجع للمحل' : 'يستحق من الدرج'}</p>
-                      <p className="text-2xl font-black text-green-400">{money(Math.abs(net))}</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="text-left">
+                        <p className="text-xs font-bold text-zinc-400">{net >= 0 ? 'يرجع للمحل' : 'يستحق من الدرج'}</p>
+                        <p className="text-2xl font-black text-green-400">{money(Math.abs(net))}</p>
+                      </div>
+                      <button type="button" onClick={() => requestPrint({ driverSummary: { driverName, orders: list, printedAt: new Date().toISOString() } }, 'driver-summary')} className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-3 rounded-xl text-sm font-black transition">🖨️ طباعة ملخص السائق</button>
                     </div>
                   </div>
                   <div>
@@ -1791,7 +1888,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                                 {ord.customerName && ord.customerName !== '-' && ord.customerName !== 'طلبات' ? ord.customerName : 'عميل'}
                                 {ord.customerPhone && ord.customerPhone !== '-' ? <> · <span dir="ltr">{ord.customerPhone}</span></> : ''}
                               </p>
-                              <p className="text-xs text-zinc-400 mt-0.5 truncate">{address} · خرج {dayTime(ord.outForDeliveryAt)} · {payText(ord) || '—'}</p>
+                              <p className="text-xs text-zinc-400 mt-0.5 truncate">{address} · خرج {dayTime(ord.outForDeliveryAt)} · {payLabelOf(ord) || '—'}</p>
                             </div>
                             <div className="text-left shrink-0">
                               <p className="text-xs font-bold text-zinc-400">{st.collectDue > 0 ? 'هيحصّل' : 'أجرة مستحقة له'}</p>
@@ -1806,8 +1903,18 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                           )}
                           <div className="flex gap-2 flex-wrap mt-3">
                             <button type="button" disabled={missing.length > 0 || actingKey === `${key}::completed`} onClick={() => completeDeliveryOrder(ord)} className="flex-[2] min-w-[170px] bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-3 rounded-xl text-sm font-black transition shadow-lg">✅ تم التسليم والتحصيل</button>
-                            <button type="button" onClick={() => requestPrint(ord, 'customer')} className="flex-[1.4] min-w-[150px] bg-blue-700 hover:bg-blue-800 text-white py-3 rounded-xl text-sm font-black transition">🧾 طباعة إيصال العميل</button>
-                            <button type="button" onClick={() => setDeliveryOpen((m) => ({ ...m, [key]: !m[key] }))} className="flex-1 min-w-[90px] bg-zinc-800 hover:bg-zinc-700 text-white py-3 rounded-xl text-sm font-black transition">{open ? 'إخفاء التفاصيل' : 'التفاصيل'}</button>
+                            <button type="button" onClick={() => {
+                              const canEdit = isAdmin || (ord.source === 'pos' && ord.status !== 'cancelled' && shiftData?.shift && String(ord.shiftId) === String(shiftData.shift._id));
+                              if (!canEdit) return alert('تعديل الطلب للمدير أو لكاشير وردية الطلب. تغيير طريقة الدفع متاح من زر «تغيير طريقة الدفع».');
+                              editReturnTabRef.current = 'delivery';
+                              setEditingOrder(ord);
+                              setCashierTab('pos');
+                            }} className="flex-[1.4] min-w-[130px] bg-yellow-500 hover:bg-yellow-400 text-black py-3 rounded-xl text-sm font-black transition">✏️ تعديل الطلب</button>
+                            <button type="button" onClick={() => { setPaySplitRows(null); setPayModal(ord); }} className="flex-[1.6] min-w-[160px] bg-green-500/15 hover:bg-green-500/30 border border-green-500/50 text-green-300 py-3 rounded-xl text-sm font-black transition">💳 تغيير طريقة الدفع</button>
+                          </div>
+                          <div className="flex gap-2 flex-wrap mt-2">
+                            <button type="button" onClick={() => requestPrint(ord, 'customer')} className="flex-[1.4] min-w-[150px] bg-blue-700 hover:bg-blue-800 text-white py-2.5 rounded-xl text-sm font-black transition">🧾 طباعة إيصال العميل</button>
+                            <button type="button" onClick={() => setDeliveryOpen((m) => ({ ...m, [key]: !m[key] }))} className="flex-1 min-w-[90px] bg-zinc-800 hover:bg-zinc-700 text-white py-2.5 rounded-xl text-sm font-black transition">{open ? 'إخفاء التفاصيل' : 'التفاصيل'}</button>
                           </div>
                           {open && (
                             <div className="mt-3 bg-[#050304] border border-[#1F0A0E] rounded-xl p-3 text-sm space-y-2">
@@ -1821,7 +1928,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                                 ))}
                               </div>
                               <div className="flex justify-between border-t border-[#1F0A0E] pt-2"><span className="text-zinc-400">إجمالي الطلب</span><span className="font-black text-white">{money(ord.grandTotal)}</span></div>
-                              <div className="flex justify-between"><span className="text-zinc-400">طريقة الدفع</span><span className="font-bold text-white">{payText(ord) || '—'}</span></div>
+                              <div className="flex justify-between"><span className="text-zinc-400">طريقة الدفع</span><span className="font-bold text-white">{payLabelOf(ord) || '—'}</span></div>
                               <div className="flex justify-between"><span className="text-zinc-400">{ord.orderType === 'talabat' ? 'أجرة السائق' : 'أجرة التوصيل'}</span><span className="font-bold text-white">{money(st.fee)}</span></div>
                               {ord.orderType === 'talabat' && Number(ord.talabatDeliveryFee) > 0 && <div className="flex justify-between"><span className="text-zinc-400">رسوم التوصيل في الإيصال</span><span className="font-bold text-white">{money(ord.talabatDeliveryFee)}</span></div>}
                               <div className="flex justify-between"><span className="font-black text-orange-300">المبلغ المستحق تحصيله</span><span className="font-black text-orange-300">{money(st.collectDue)}</span></div>
@@ -1830,7 +1937,6 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
                               {ord.orderType !== 'talabat' && st.feeOwed > 0 && <p className="text-[11px] text-zinc-500 font-bold">الدفع إلكتروني: أجرة التوصيل مستحقة للسائق من الدرج عند رجوعه، وتُسجَّل مصروفًا مرة واحدة عند «تم التسليم والتحصيل».</p>}
                               {ord.orderType === 'talabat' && <p className="text-[11px] text-zinc-500 font-bold">يُحصَّل النقد كاملًا، وتُسجَّل أجرة السائق خروجًا من الدرج مرة واحدة عند الإتمام.</p>}
                               <div className="flex gap-2 flex-wrap pt-1">
-                                <button type="button" onClick={() => setPayModal(ord)} className="flex-1 min-w-[140px] py-2.5 rounded-xl text-sm font-black border border-green-500/40 bg-green-500/10 text-green-300 hover:bg-green-500/20 transition">💳 تغيير طريقة الدفع</button>
                                 <button type="button" onClick={() => startCancel(ord)} className="flex-1 min-w-[120px] py-2.5 rounded-xl text-sm font-black border border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 transition">✖ إلغاء الطلب</button>
                               </div>
                             </div>
@@ -2009,9 +2115,10 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         <div className="fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-4" onClick={() => setPayModal(null)}>
           <div dir="rtl" className="bg-[#100609] border border-green-500/60 rounded-2xl w-full max-w-sm p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-xl font-black text-green-400">💳 تغيير طريقة الدفع — أوردر #{payModal.shiftReceiptNo || payModal.orderId}</h3>
-            <p className="text-xs text-zinc-400">الحالية: {payText(payModal) || '-'} · الإجمالي {payModal.grandTotal} ج</p>
+            <p className="text-xs text-zinc-400">الحالية: {payLabelOf(payModal) || '-'} · الإجمالي {payModal.grandTotal} ج</p>
+            {payModal.outForDeliveryAt && <p className="text-xs font-bold text-zinc-300 bg-[#050304] border border-[#1F0A0E] rounded-xl px-3 py-2">الطلب مع السائق: يتعدّل «هيحصّل» و«يرجع للمحل» فورًا، وأجرة التوصيل تخرج من الدرج مرة واحدة عند «تم التسليم والتحصيل».</p>}
             <div className="grid grid-cols-2 gap-2">
-              {POS_PAYS.filter(([k]) => payModal.orderType !== 'talabat' || ['cash', 'visa'].includes(k)).map(([k, label]) => (
+              {[['cash', '💵 نقدًا'], ['visa', '💳 فيزا'], ['instapay', '📱 إنستاباي'], ['wallet', '👛 محفظة']].filter(([k]) => payModal.orderType !== 'talabat' || ['cash', 'visa'].includes(k)).map(([k, label]) => (
                 <button key={k} type="button" disabled={payBusy} onClick={() => changePayment(payModal, k)} className={`py-3 rounded-xl text-sm font-black border disabled:opacity-60 ${payModal.paymentMethod === k ? 'bg-green-600 text-white border-green-400' : 'bg-[#050304] text-zinc-300 border-[#1F0A0E]'}`}>{label}</button>
               ))}
             </div>
