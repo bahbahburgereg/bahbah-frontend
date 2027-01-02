@@ -403,6 +403,7 @@ ${RECEIPT_CSS}
         <>
           <div className="rc-center rc-big">🍳 أوردر المطبخ{order.editedAt ? ' — ✏️ معدّل' : ''}</div>
           <div className="rc-kid" dir="ltr">#{order.shiftReceiptNo ? order.shiftReceiptNo : order.orderId}</div>
+          {order.offline && <div className="rc-note">📴 أوفلاين — الرقم المؤقت: <span dir="ltr">{order.tempNo || order.orderId}</span></div>}
           {(order.shiftReceiptNo || (order.orderType === 'talabat' && order.talabatNo)) && <div className="rc-center rc-small">{order.shiftReceiptNo ? `رقم النظام: #${order.orderId}` : ''}{order.orderType === 'talabat' && order.talabatNo ? `${order.shiftReceiptNo ? ' | ' : ''}رقم طلبات: ${order.talabatNo}` : ''}</div>}
           <div className="rc-row rc-big"><span>{typeLabel(order)}</span><span>{timeText}</span></div>
           {order.deliveryDriverName && <div className="rc-big">🛵 السائق: {order.deliveryDriverName}</div>}
@@ -692,8 +693,9 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     try { localStorage.setItem('bahbahPrintedOrderIds', JSON.stringify(Array.from(printedRef.current).slice(-500))); } catch (e) {}
   };
 
+  const printKeyOf = (ord) => String(ord?.clientUuid || ord?._id || ord?.orderId || '');
   const requestPrint = (ord, type = 'customer') => {
-    if (type === 'kitchen' && printQueueRef.current.some(j => j.type === 'kitchen' && (j.order?._id || j.order?.orderId) === (ord?._id || ord?.orderId))) return;
+    if (type === 'kitchen' && printQueueRef.current.some(j => j.type === 'kitchen' && printKeyOf(j.order) === printKeyOf(ord))) return;
     printQueueRef.current.push({ order: ord, type });
     setPrintTick(t => t + 1);
   };
@@ -767,7 +769,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
       } catch (e) {}
       try { window.print(); } catch (e) {}
       // علّم الأوردر كمطبوع بعد ما مهمة الطباعة اشتغلت، مش قبلها
-      if (printJob.type !== 'report' && token && (printJob.order?._id || printJob.order?.orderId)) {
+      if (printJob.type !== 'report' && token && !printJob.order?.offline && (printJob.order?._id || printJob.order?.orderId)) {
         const printId = printJob.order._id || printJob.order.orderId;
         void authFetch(`/api/orders/${printId}/printed`, { method: 'POST' }).catch(() => {});
       }
@@ -857,10 +859,14 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
     enableSound();
   };
 
+  const fetchOrdersSeqRef = useRef(0);
   const fetchOrders = async () => {
+    const seq = ++fetchOrdersSeqRef.current;
     try {
       const res = await authFetch('/api/orders?scope=live');
       const data = await res.json();
+      // رد قديم وصل متأخرًا لا يرجّع حالة الطلبات لورا (كان يرجّع الطلب بعد خروجه)
+      if (seq !== fetchOrdersSeqRef.current) return;
       if (Array.isArray(data)) {
         const merged = data.map((o) => {
           const pend = pendingStatusRef.current.get(String(o._id || o.orderId));
@@ -936,11 +942,13 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   }, [token, cashierTab, archiveQuery]);
 
   // الوردية المفتوحة + تقرير X اللحظي
+  const refreshShiftSeqRef = useRef(0);
   const refreshShift = async () => {
+    const seq = ++refreshShiftSeqRef.current;
     try {
       const res = await authFetch('/api/shifts/current');
       const d = await res.json();
-      if (res.ok) setShiftData(d);
+      if (res.ok && seq === refreshShiftSeqRef.current) setShiftData(d);
     } catch (err) {}
   };
 
@@ -1027,7 +1035,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   useEffect(() => {
     if (!token) return;
     fetchChatConvs();
-    const interval = setInterval(fetchChatConvs, 5000);
+    const interval = setInterval(() => { if (!document.hidden) fetchChatConvs(); }, 5000);
     return () => clearInterval(interval);
   }, [token]);
 
@@ -1135,7 +1143,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         body: JSON.stringify({ driverName: name, ...(ord.paymentMethod ? {} : { paymentMethod: deliveryPay }) })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return alert(data.error || 'تعذر إخراج الطلب، حاول مرة أخرى');
+      if (!res.ok) { fetchOrders(); return alert(data.error || 'تعذر إخراج الطلب، حاول مرة أخرى'); }
       const updated = { ...ord, ...data };
       setOrders((prev) => prev.map((o) => String(o._id || o.orderId) === String(updated._id || updated.orderId) ? updated : o));
       if (!driverNames.includes(name)) setDriverNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
@@ -1346,17 +1354,22 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
   // أوردر اتعمل من شاشة الـPOS: نطبع المطبخ على طول ونعلّمه متطبوع عشان الاستعلام ما يطبعوش تاني
   const handlePosCreated = (ord) => {
     const printed = loadPrinted();
-    const alreadyPrinted = printed.has(ord._id || ord.orderId);
-    printed.add(ord._id || ord.orderId);
+    // مفتاح فريد لكل طلب: الرقم المؤقت OF-001 يتكرر كل يوم فكان يمنع طباعة أول طلب أوفلاين
+    const key = printKeyOf(ord);
+    const alreadyPrinted = printed.has(key);
+    printed.add(key);
     savePrinted();
-    if (autoPrintRef.current && !alreadyPrinted && !ord.printedLocally) requestPrint(ord, 'kitchen');
-    fetchOrders();
+    // طلب أوفلاين يطبع للمطبخ فورًا حتى لو الطباعة التلقائية مقفولة: لا نسخة منه على السيرفر بعد
+    if ((autoPrintRef.current || ord.forcePrint) && !alreadyPrinted && !ord.printedLocally) requestPrint(ord, 'kitchen');
+    if (!ord.offline) fetchOrders();
   };
   // أوردر أوفلاين اترفع للسيرفر: حدّث القايمة والوردية، من غير ما نطبع تاني
   // (الإيصال اتطبع وهو أوفلاين) — وعلّم الرقم الحقيقي إنه اتطبع عشان ميتطبعش مرتين.
   const handleOfflineUploaded = (ord) => {
     const printed = loadPrinted();
     printed.add(ord._id || ord.orderId);
+    if (ord.tempNo) printed.add(ord.tempNo);
+    if (ord.clientUuid) printed.add(ord.clientUuid);
     savePrinted();
     fetchOrders(); refreshShift();
   };
@@ -1615,7 +1628,7 @@ export const CashierDashboard = ({ initialTab = 'active' }) => {
         {tabBtn('chat', `💬 رسايل العملاء${chatUnreadTotal > 0 ? ` (${chatUnreadTotal})` : ''}`)}
       </div>
 
-      {cashierTab === 'pos' && <PosScreen authFetch={authFetch} isAdmin={isAdmin} onCreated={(o) => { handlePosCreated(o); refreshShift(); }} shiftOpen={shiftOpen} onShiftOpened={refreshShift} shift={shiftData?.shift || null} onOfflineUploaded={handleOfflineUploaded} editOrder={editingOrder} onEditFinished={() => setEditingOrder(null)} onEditSaved={handleOrderEdited} />}
+      {cashierTab === 'pos' && <PosScreen authFetch={authFetch} isAdmin={isAdmin} onCreated={(o) => { handlePosCreated(o); if (!o.offline) refreshShift(); }} shiftOpen={shiftOpen} onShiftOpened={refreshShift} shift={shiftData?.shift || null} onOfflineUploaded={handleOfflineUploaded} editOrder={editingOrder} onEditFinished={() => setEditingOrder(null)} onEditSaved={handleOrderEdited} />}
 
       {cashierTab === 'active' && (
         activeOrders.length === 0 ? (

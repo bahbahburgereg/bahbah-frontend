@@ -142,10 +142,11 @@ export const browserNextTempNo = () => {
 };
 
 export const bridgeFetch = async (path, options = {}) => {
+  const { timeoutMs = 2000, ...rest } = options;
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 2000);
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await fetch(`${BRIDGE_URL}${path}`, { ...options, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+    return await fetch(`${BRIDGE_URL}${path}`, { ...rest, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(rest.headers || {}) } });
   } finally { clearTimeout(t); }
 };
 
@@ -156,11 +157,15 @@ export const useOfflineSync = (authFetch, shift, onUploaded) => {
   const [bridgeRunning, setBridgeRunning] = useState(true);
   const [lastSyncError, setLastSyncError] = useState('');
   const busyRef = useRef(false);
+  const onlineCheckRef = useRef(null);
+  const pendingRefreshRef = useRef(null);
   const authFetchRef = useRef(authFetch); authFetchRef.current = authFetch;
   const shiftRef = useRef(shift); shiftRef.current = shift;
   const onUploadedRef = useRef(onUploaded); onUploadedRef.current = onUploaded;
 
-  const refreshPending = useCallback(async () => {
+  const refreshPending = useCallback(() => {
+    if (pendingRefreshRef.current) return pendingRefreshRef.current;
+    const run = (async () => {
     let list = [];
     try {
       const r = await bridgeFetch(`/queue?site=${OFFLINE_SITE}`);
@@ -170,23 +175,33 @@ export const useOfflineSync = (authFetch, shift, onUploaded) => {
     const merged = [...list, ...browser];
     setPending(merged);
     return merged;
+    })();
+    pendingRefreshRef.current = run;
+    run.finally(() => { if (pendingRefreshRef.current === run) pendingRefreshRef.current = null; });
+    return run;
   }, []);
 
   // النت شغال فعلاً؟ navigator.onLine لوحده مش كفاية — لازم السيرفر يرد
-  const checkOnline = useCallback(async () => {
+  const checkOnline = useCallback(() => {
+    if (onlineCheckRef.current) return onlineCheckRef.current;
+    const run = (async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) { setOnline(false); return false; }
     // نبضة خفيفة على /api/health (من غير قاعدة بيانات) وبمهلة 10 ثواني ومحاولتين،
     // عشان بطء السيرفر لحظة ما يتحسبش أوفلاين والنت شغال.
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 10000);
+        const t = setTimeout(() => ctrl.abort(), 8000);
         const r = await fetch(`${API_BASE}/api/health`, { cache: 'no-store', signal: ctrl.signal });
         clearTimeout(t);
         if (r.ok) { setOnline(true); return true; }
       } catch {}
     }
     setOnline(false); return false;
+    })();
+    onlineCheckRef.current = run;
+    run.finally(() => { if (onlineCheckRef.current === run) onlineCheckRef.current = null; });
+    return run;
   }, []);
 
   const uploadOne = useCallback(async (queued) => {
@@ -241,14 +256,16 @@ export const useOfflineSync = (authFetch, shift, onUploaded) => {
     const queued = { clientUuid, site: OFFLINE_SITE, payload: { ...payload, clientRef: clientUuid }, status: 'queued', createdAt };
     let tempNo = null; let inBridge = false; let bridgeWarn = false;
     try {
-      const r = await bridgeFetch('/queue', { method: 'POST', body: JSON.stringify({ clientUuid, site: OFFLINE_SITE, payload: queued.payload, createdAt }) });
+      const r = await bridgeFetch('/queue', { method: 'POST', timeoutMs: 900, body: JSON.stringify({ clientUuid, site: OFFLINE_SITE, payload: queued.payload, createdAt }) });
       if (r.ok) { const d = await r.json(); tempNo = d.tempNo || d.order?.tempNo; inBridge = true; }
     } catch { bridgeWarn = true; }
     if (!tempNo) { tempNo = browserNextTempNo(); bridgeWarn = true; }
     const finalQueued = { ...queued, tempNo };
     if (!inBridge) writeBrowserQueue([...readBrowserQueue(), finalQueued]);
     setBridgeRunning(!bridgeWarn);
-    await refreshPending();
+    // الطباعة لا تنتظر تحديث قائمة الانتظار: أظهر الطلب فورًا وحدّث في الخلفية
+    setPending((prev) => (prev.some((q) => q.clientUuid === clientUuid) ? prev : [...prev, finalQueued]));
+    void refreshPending();
     return { ...finalQueued, bridgeWarn };
   }, [refreshPending]);
 
